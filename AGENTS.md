@@ -38,13 +38,14 @@ uv run terllm --version
 - When a change does not fit the code as it is, restructure first. Don't add a second way of doing something.
 - Use LangChain's own mechanisms before writing your own: middleware for retries, limits, approval and to-do lists;
   `context_schema` with `ToolRuntime` for run state.
-- Agent instructions give a goal and rules, never numbered steps. Fixed order belongs in code.
+- TerLLM's own agent instructions (the prompts in `src/`) give a goal and rules, never numbered steps. Fixed order
+  belongs in code. Workflows for the development harness, such as `/story`, may be ordered steps.
 - Handle exceptions only where something can be done about them. No defensive code for cases that cannot happen.
 - Always `uv run`, never `python3` or `pip`.
 
 ## Rules
 
-- One story, one branch, one pull request. Title prefixed with `feat:`, `fix:`, `test:`, `docs:`, `refactor:`,
+- One sub-issue, one branch, one pull request. Title prefixed with `feat:`, `fix:`, `test:`, `docs:`, `refactor:`,
   `ci:` or `chore:`, body with `Closes #<number>`.
 - Tests never call a model or the network. Agents run on `GenericFakeChatModel`; HTTP is mocked with `respx`.
 - Inject the clock and the HTTP client. Tests run in UTC with a fixed clock.
