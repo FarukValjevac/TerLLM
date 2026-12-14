@@ -58,7 +58,7 @@ pull request; if a check fails, its log says what to fix.
 
 Every pull request includes a test and keeps `uv run pytest` green.
 
-- **No network.** Providers are mocked with `respx` or `httpx.MockTransport`. A test that reaches the network is a bug.
+- **No model and no network.** Agents run on fake chat models (`GenericFakeChatModel`) and HTTP is mocked with `respx`. A test that reaches the network is a bug.
 - **A fixed clock and UTC.** Reset times and cooldowns are tested with an injected clock, never with `sleep`.
 - **Table tests** (`pytest.mark.parametrize`) for every parser of reset times and errors.
 - **No secrets.** Keys never appear in output, errors or fixtures, and tests check that they don't. Test data uses

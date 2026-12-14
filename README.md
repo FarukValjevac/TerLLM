@@ -1,42 +1,76 @@
 # TerLLM
 
-**Free-tier LLMs in your terminal, with automatic failover.**
+**A coding agent in your terminal that runs on free LLM tiers, and switches models when one runs out.**
 
-TerLLM runs coding work on the free tiers of cloud LLMs. It always starts with the strongest model on your list. When
-that model hits a limit, TerLLM tells you which model stopped and until when, moves to the next one, and switches back
-once the limit has expired. Paid keys are only a fallback, and local models are out of scope.
+TerLLM is a coding agent built with [LangChain](https://docs.langchain.com/). You ask about your project; it reads and
+searches your code and answers. It runs on the free tiers of Google Gemini and OpenRouter and always starts with the
+strongest model on your list. When that model hits a limit, TerLLM tells you which model stopped and until when, moves
+to the next one, and switches back once the limit has expired.
 
-## A proof of concept, built by a remote team
+## Harness engineering, twice
 
-TerLLM is two things at once:
+A model on its own is not reliable enough to work with. A harness is the structure around it: a clear goal, limited
+tools, checks, retries, a person approving the risky steps, and a record of what happened. TerLLM is a proof of concept
+that practises harness engineering on two levels:
 
-1. **A small, useful tool.** One command, `terllm ask`, that keeps working through a coding day on free tiers.
-2. **A shared classroom for harness engineering.** Everyone who joins builds the tool *and* the harness around it:
-   the files, roles and checks that let people and coding agents work on one codebase without stepping on each
-   other.
+| | The agent harness | The development harness |
+| --- | --- | --- |
+| Wraps | a model, to turn it into a coding agent | coding agents and people, so they can build one codebase together |
+| Made of | tools, middleware (failover, retries, call limits, approval), instructions, state | `AGENTS.md`, agent roles, `/story`, CI, branch protection, `LEARNINGS.md` |
+| Built with | LangChain and LangGraph | Claude Code and GitHub |
+| Here it is | the product | how the product is built |
 
-It is a proof of concept. The goal is to learn together and to show what a clean harness looks like on a real
-project, not to ship a polished product. Expect rough edges, decisions that change, and plenty of room to shape it.
+The centrepiece of the agent harness is `FreeTierFailover`, a LangChain middleware that wraps every model call. It
+reads each provider's rate-limit signals, puts a limited model on cooldown until its reset time and brings it back
+afterwards. LangChain's own fallback middleware switches models but has no cooldowns, reset times or switch-back.
 
-The team is remote and asynchronous. Nobody needs to be online at the same time: work is split into small stories,
-each sub-issue is one branch and one pull request, and the conversation happens in issues and reviews. If you want to
-learn how teams work with coding agents, this is a good place to practise.
+The project is built by a remote, asynchronous team. Nobody needs to be online at the same time: work is split into
+small stories, every sub-issue is one branch and one pull request, and the conversation happens in issues and reviews.
+It is a proof of concept: the aim is to learn together and to end up with a tool worth using, not a polished product.
+
+## How this repository is built
+
+Every change follows the same path, and every step is public:
+
+1. **A story.** An issue labelled `User Story`, written as "As a user, I want ... so that ...", with checkbox
+   acceptance criteria. The maintainer approves it.
+2. **Sub-issues.** The story is split into sub-issues small enough for one pull request each, on the
+   [board](https://github.com/users/FarukValjevac/projects/15).
+3. **`/story US-NN`.** A coding agent takes the next sub-issue: one branch, prefixed commits, tests first.
+4. **A review with fresh eyes.** A second agent, read-only and without the first one's context, checks the diff
+   against the acceptance criteria and the code standards. Green checks are not a review.
+5. **A pull request** that closes the sub-issue, with green CI, squash-merged. The criteria are ticked on the issue.
+6. **A lesson, when one is due.** When something goes wrong that a rule would have prevented, the rule goes into
+   `AGENTS.md` and a few lines into `docs/LEARNINGS.md`.
+
+The files that make this work are short enough to copy into your own projects:
+
+| File | What it does |
+| --- | --- |
+| `AGENTS.md` | Everything a coding agent needs on its first message: what the project is, the commands, the modules, the rules and the traps. Under 100 lines. |
+| `docs/PLAN.md` | The goal of each version, the decisions behind it and the module map. |
+| `.claude/agents/` | The two roles: an implementer builds a sub-issue, a reviewer checks it. |
+| `.claude/commands/story.md` | `/story US-NN`: one branch, one pull request, one review, merge on green CI. |
+| `docs/LEARNINGS.md` | What went wrong and which rule now prevents it. |
+| `.github/workflows/` | Lint and tests on every pull request, a check of the title and the linked issue, and releases. |
+
+This project follows [GoLLM](https://github.com/FarukValjevac/GoLLM), an earlier attempt in Go. Its main lesson was to
+keep the process light: GoLLM ended up with more Markdown than code.
 
 ## Status
 
 Planning. There is no code yet. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md); the stories are
-[issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22),
-tracked on the [board](https://github.com/users/FarukValjevac/projects/15). This README will describe only what works.
+[issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22).
+This README will describe only what works.
 
 ## What it will do
 
-The first version has three commands:
-
-| Command | What it does |
-| --- | --- |
-| `terllm ask "<prompt>"` | Tries the models in your priority order and prints a notice on stderr when it switches. |
-| `terllm status` | Shows each model, whether it is limited and until when, and today's usage. |
-| `terllm models` | Lists the models your keys give you access to. |
+| Command | What it does | Version |
+| --- | --- | --- |
+| `terllm ask "<question>"` | The agent reads and searches the current folder and answers, failing over between models as limits are hit. | v1 |
+| `terllm status` | Each model, whether it is limited and until when, and today's usage. | v1 |
+| `terllm models` | The free models your keys give you access to. | v1 |
+| `terllm agent` | An interactive session where the agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |
 
 Once v0.1.0 is released, it installs on macOS and Linux with either of:
 
@@ -45,10 +79,7 @@ brew install FarukValjevac/tap/terllm
 uv tool install terllm
 ```
 
-Later, `terllm serve` will offer an OpenAI-compatible endpoint on `127.0.0.1`, so other tools can use TerLLM as their
-model.
-
-How routing works:
+How failover works:
 
 - Models are used in your priority order. TerLLM switches only when a limit is actually hit, never on a guess.
 - The reset time comes from the provider (`Retry-After`, the `x-ratelimit-*` headers, OpenRouter's reset time or
@@ -57,58 +88,31 @@ How routing works:
   or a prompt that is too large is reported, and the model stays available.
 - Keys live in your OS keychain or in environment variables, never in a config file or a log.
 
-Providers at the start: Google Gemini (AI Studio) and OpenRouter's `:free` models.
-
 > **Privacy:** some free tiers, including Gemini's, may use your prompts to train models. TerLLM sends source code,
 > so check each provider's terms before you add its key.
 
 ## Stack
 
-Python 3.13, [uv](https://docs.astral.sh/uv/), `typer`, `keyring`, `filelock`, `pytest` and `ruff`. Every provider
-speaks the OpenAI API. The router is our own code, so it can read rate-limit headers and errors directly. LangChain
-and LangGraph come in later, for a chat-model wrapper and a coding agent.
-
-## What you learn here
-
-The repository is meant to be a textbook example of harness engineering, in a handful of short files you can copy
-into your own projects:
-
-| File | What it teaches |
-| --- | --- |
-| `AGENTS.md` | Everything a coding agent needs on its first message: what the project is, the commands, the layout, the rules and the traps. Under 100 lines. |
-| `docs/PLAN.md` | The goal of a version, the decisions behind it and the module map. Stories and their checkbox criteria are GitHub issues. |
-| `.claude/agents/` | Two roles: an implementer builds a story, a reviewer checks it with fresh context and read-only access. |
-| `.claude/commands/story.md` | `/story US-NN`: one branch, one pull request, one review, merge on green CI. |
-| `docs/LEARNINGS.md` | A few lines whenever something goes wrong that a rule would have prevented. |
-| `.github/workflows/ci.yml` | Lint and tests on every pull request, plus a check of the title and the linked issue. |
-
-The rules we keep:
-
-- Tests never call the network. Providers are mocked, and the clock is fixed.
-- Keys never appear in output, errors or fixtures, and a test checks that.
-- The clock and HTTP are injected, so every edge case can be tested.
-- Nobody lowers a check to get CI green.
-- Only the maintainer tags and releases.
-
-This project follows [GoLLM](https://github.com/FarukValjevac/GoLLM), an earlier attempt in Go. Its main lesson:
-keep the process light. GoLLM ended up with more Markdown than code. Here it is one pull request per sub-issue, one
-review and short descriptions.
+Python 3.13 with [uv](https://docs.astral.sh/uv/). LangChain's `create_agent` and middleware, with `ChatOpenAI` for
+both providers (they speak the OpenAI API); LangGraph for approvals in v2. `typer`, `keyring` and `filelock` for the
+command line, keys and state. `pytest` with fake chat models and `respx`, so no test calls a model or the network.
+`ruff` for lint and format.
 
 ## Contributing
 
-Everyone is welcome, especially if you are new to coding agents or to harness engineering. You don't need an API key:
-everything is tested offline.
+Everyone is welcome, especially if you want to learn harness engineering, LangChain or working with coding agents.
+You don't need an API key: everything is tested offline.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md), then pick an issue labelled
 [good first issue](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22)
 or [contributions welcome](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22contributions%20welcome%22).
-Have an idea for a story or for the harness itself? [Open an issue](https://github.com/FarukValjevac/TerLLM/issues/new/choose)
+Have an idea for a story, or for the harness itself? [Open an issue](https://github.com/FarukValjevac/TerLLM/issues/new/choose)
 and pick a form. Security problems are reported privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Related
 
 - [stackexpiry](https://github.com/FarukValjevac/stackexpiry) and
-  [pq-readiness](https://github.com/FarukValjevac/pq-readiness): two tools built with the same way of working.
+  [pq-readiness](https://github.com/FarukValjevac/pq-readiness): two tools built the same way.
 - [agent-skills](https://github.com/FarukValjevac/agent-skills): the agent skills these projects are built with.
 
 ## License
