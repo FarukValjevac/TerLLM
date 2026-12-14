@@ -6,7 +6,7 @@ built by a remote team to learn harness engineering. Read README.md for the why.
 
 ## Status
 
-Early. The project skeleton, CI, harness and key storage exist; the agent (US-03 onwards) does not yet. The v1
+Early. The project skeleton, CI, harness, key storage and config exist; the agent (US-03 onwards) does not yet. The v1
 goal, the decisions and the module map are in docs/PLAN.md; the stories and their acceptance criteria are GitHub issues
 labelled `User Story`, split into sub-issues labelled `Issue`.
 
