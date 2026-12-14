@@ -1,5 +1,8 @@
 from importlib.metadata import version
 
+import keyring
+import pytest
+from keyring.backends import fail
 from typer.testing import CliRunner
 
 from terllm.cli import app
@@ -65,3 +68,15 @@ def test_key_remove_rejects_an_unknown_provider():
     result = runner.invoke(app, ["key", "remove", "openai"])
     assert result.exit_code == 1
     assert "Known providers: gemini, openrouter" in result.output
+
+
+@pytest.mark.parametrize(
+    ("command", "env_var"), [(["set", "openrouter"], "OPENROUTER_API_KEY"), (["remove", "gemini"], "GEMINI_API_KEY")]
+)
+def test_key_commands_without_a_keychain_name_the_environment_variable(command, env_var):
+    keyring.set_keyring(fail.Keyring())
+    result = runner.invoke(app, ["key", *command], input=f"{KEY}\n")
+    assert result.exit_code == 1
+    assert f"The OS keychain could not be used. Set {env_var} instead." in result.output
+    assert KEY not in result.output
+    assert "Traceback" not in result.output

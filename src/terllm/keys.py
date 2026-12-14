@@ -1,7 +1,7 @@
 import os
 
 import keyring
-from keyring.errors import NoKeyringError, PasswordDeleteError
+from keyring.errors import KeyringError, NoKeyringError, PasswordDeleteError
 
 SERVICE = "terllm"
 ENV_VARS = {"gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
@@ -36,7 +36,10 @@ def read_key(provider: str) -> str:
 
 def store_key(provider: str, key: str) -> None:
     check_provider(provider)
-    keyring.set_password(SERVICE, provider, key)
+    try:
+        keyring.set_password(SERVICE, provider, key)
+    except KeyringError:
+        raise _keychain_unusable(provider) from None
 
 
 def delete_key(provider: str) -> None:
@@ -45,3 +48,9 @@ def delete_key(provider: str) -> None:
         keyring.delete_password(SERVICE, provider)
     except PasswordDeleteError:
         raise KeysError(f"No {provider} key in the OS keychain.") from None
+    except KeyringError:
+        raise _keychain_unusable(provider) from None
+
+
+def _keychain_unusable(provider: str) -> KeysError:
+    return KeysError(f"The OS keychain could not be used. Set {ENV_VARS[provider]} instead.")
