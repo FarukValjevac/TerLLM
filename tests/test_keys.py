@@ -1,0 +1,51 @@
+import keyring
+import pytest
+from keyring.backends import fail
+
+from terllm import keys
+
+KEY = "test-key-not-real"
+
+
+def test_keychain_wins_over_the_environment_variable(memory_keyring, monkeypatch):
+    memory_keyring.set_password("terllm", "gemini", KEY)
+    monkeypatch.setenv("GEMINI_API_KEY", "from-env")
+    assert keys.read_key("gemini") == KEY
+
+
+@pytest.mark.parametrize(("provider", "env_var"), [("gemini", "GEMINI_API_KEY"), ("openrouter", "OPENROUTER_API_KEY")])
+def test_environment_variable_is_used_when_the_keychain_has_no_key(monkeypatch, provider, env_var):
+    monkeypatch.setenv(env_var, KEY)
+    assert keys.read_key(provider) == KEY
+
+
+def test_environment_variable_is_used_when_there_is_no_keychain(monkeypatch):
+    keyring.set_keyring(fail.Keyring())
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    assert keys.read_key("openrouter") == KEY
+
+
+def test_missing_key_names_the_keychain_and_the_environment_variable():
+    with pytest.raises(keys.KeysError) as error:
+        keys.read_key("openrouter")
+    assert "keychain" in str(error.value)
+    assert "OPENROUTER_API_KEY" in str(error.value)
+    assert "terllm key set openrouter" in str(error.value)
+
+
+def test_store_and_delete_use_the_terllm_service(memory_keyring):
+    keys.store_key("gemini", KEY)
+    assert memory_keyring.passwords == {("terllm", "gemini"): KEY}
+    keys.delete_key("gemini")
+    assert memory_keyring.passwords == {}
+
+
+def test_deleting_a_missing_key_is_a_clear_error():
+    with pytest.raises(keys.KeysError, match="No gemini key in the OS keychain"):
+        keys.delete_key("gemini")
+
+
+@pytest.mark.parametrize("call", [keys.read_key, keys.delete_key, lambda p: keys.store_key(p, KEY)])
+def test_unknown_provider_is_rejected_with_the_known_ones(call):
+    with pytest.raises(keys.KeysError, match=r"Unknown provider 'openai'\. Known providers: gemini, openrouter\."):
+        call("openai")
