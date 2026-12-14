@@ -34,6 +34,10 @@ comment. Without one, the issue becomes free again.
 The first story, US-01 (the project skeleton, CI and the harness), is built by the maintainer. Contributor issues
 open once it is merged.
 
+Issues labelled [`maintainer only`](https://github.com/FarukValjevac/TerLLM/labels/maintainer%20only) need the
+maintainer's accounts, secrets or admin rights, such as PyPI, the Homebrew tap or repository settings. They are not
+open to contributors.
+
 Want to propose a story or a change to the harness itself? Open an issue with the matching form. Harness ideas are as
 welcome as code: a clearer rule in `AGENTS.md`, a better check in CI, a sharper reviewer prompt.
 
