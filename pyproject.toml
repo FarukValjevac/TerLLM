@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-terllm = "terllm.cli:app"
+terllm = "terllm.cli:run"
 
 [project.urls]
 Repository = "https://github.com/FarukValjevac/TerLLM"
