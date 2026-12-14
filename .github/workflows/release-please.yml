@@ -24,7 +24,7 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
       # A pull request opened with GITHUB_TOKEN starts no workflows, so the required checks are started here.
-      # The guardrail skips itself when dispatched, and a skipped job counts as passed.
+      # A dispatched guardrail passes only on this branch when started from here (see pr-guardrail.yml).
       - name: Run the required checks on the release pull request
         if: steps.release.outputs.pr != ''
         env:
