@@ -59,9 +59,9 @@ The files that make this work are short enough to copy into your own projects:
 
 ## Status
 
-Planning. There is no code yet. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md); the stories are
+Early: `terllm key` stores your keys, and this README describes only what works. The agent itself is being built; the
+goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories are
 [issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22).
-This README will describe only what works.
 
 ## What it will do
 
