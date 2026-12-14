@@ -28,6 +28,8 @@ uv run terllm --version
   is `/story`.
 - `.github/workflows/`: `ci.yml` (job `check`) and `pr-guardrail.yml` (job `title-and-issue`), both required on
   `main`.
+- `release-please-config.json`, `.release-please-manifest.json`, `release-please.yml`: the release pull request.
+  Never edit the version or `CHANGELOG.md` by hand, and never merge the release pull request or publish a release.
 - `docs/LEARNINGS.md`: what went wrong and the rule that now prevents it.
 
 ## Code standards

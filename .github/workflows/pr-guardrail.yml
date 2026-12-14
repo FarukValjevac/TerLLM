@@ -4,16 +4,30 @@ name: PR guardrail
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
+  workflow_dispatch: # started on the release pull request by release-please.yml
 
 permissions: {}
 
 jobs:
   title-and-issue:
     # Bot pull requests (release-please, Dependabot) close no issue, so they skip this check.
-    if: github.event.pull_request.user.type != 'Bot'
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     steps:
+      # A dispatched run passes only on release-please's branch, started by release-please.yml. Anywhere else it
+      # fails, so nobody can turn the required check green by starting it by hand.
+      - name: Dispatched only for the release pull request
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BRANCH: ${{ github.ref_name }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          if [ "$BRANCH" != release-please--branches--main ] || [ "$ACTOR" != 'github-actions[bot]' ]; then
+            echo "::error title=PR guardrail::Runs by hand only on release-please's branch, started by release-please.yml."
+            exit 1
+          fi
       - name: Title has a commit prefix, body closes an issue
+        if: github.event_name == 'pull_request'
         env:
           TITLE: ${{ github.event.pull_request.title }}
           BODY: ${{ github.event.pull_request.body }}

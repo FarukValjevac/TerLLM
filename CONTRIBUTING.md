@@ -97,10 +97,21 @@ requests or be closed.
 5. Fill in the pull request form: what and why, how it was tested.
 
 Pull requests are squash merged. A contributor's pull request merges after green CI and the maintainer's review. Only
-the maintainer tags and releases.
+the maintainer releases: see [Releases](#releases).
 
 Never expose a secret: no keys, tokens, `.env` contents, local paths or private data in code, tests, docs, commits,
 issues or pasted logs. If you find one, report it privately as [SECURITY.md](SECURITY.md) describes.
+
+## Releases
+
+Only the maintainer releases. [release-please](https://github.com/googleapis/release-please) keeps one pull request
+titled `chore: release x.y.z` up to date with every merged `feat:` (next minor version) and `fix:` (next patch
+version): the version in `pyproject.toml`, `uv.lock` and `.release-please-manifest.json`, and `CHANGELOG.md`. A test
+checks that the three versions agree. That is why pull request titles need a prefix: they become the changelog.
+
+The maintainer merges the release pull request when a release is worth it; that creates the tag `vX.Y.Z` and a draft
+GitHub release. Publishing the draft is the go for PyPI and Homebrew (#32, #33). Agents never merge the release pull
+request, publish a release or push a tag.
 
 ## Reporting issues
 
