@@ -102,6 +102,14 @@ the maintainer releases: see [Releases](#releases).
 Never expose a secret: no keys, tokens, `.env` contents, local paths or private data in code, tests, docs, commits,
 issues or pasted logs. If you find one, report it privately as [SECURITY.md](SECURITY.md) describes.
 
+## Dependencies
+
+Add a dependency with `uv add <package>` (or `uv add --dev` for tools), which updates `pyproject.toml` and `uv.lock`
+together; commit both. Dependabot opens one grouped pull request a month for Python packages and one for GitHub
+Actions, and CI checks them like any other pull request. `dependency-review` fails a pull request that adds or updates
+a dependency with a known vulnerability. The Homebrew formula takes its dependencies from the release on PyPI, so it is
+as current as the latest published release.
+
 ## Releases
 
 Only the maintainer releases. [release-please](https://github.com/googleapis/release-please) keeps one pull request
