@@ -31,6 +31,9 @@ has taken in a comment is theirs, so pick one nobody has claimed. If you stop wo
 becomes free again. Take an issue only when you can finish it soon: open a pull request within 24 hours of your
 comment. Without one, the issue becomes free again.
 
+The first story, US-01 (the project skeleton, CI and the harness), is built by the maintainer. Contributor issues
+open once it is merged.
+
 Want to propose a story or a change to the harness itself? Open an issue with the matching form. Harness ideas are as
 welcome as code: a clearer rule in `AGENTS.md`, a better check in CI, a sharper reviewer prompt.
 

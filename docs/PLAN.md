@@ -32,11 +32,29 @@ order; each builds on the one before. Progress is on the [board](https://github.
 
 The acceptance criteria live in the issues, not here, so there is one place to tick them.
 
+## After v1: LangChain and LangGraph (v2)
+
+**Goal:** any LangChain app can use TerLLM as its chat model, and `terllm agent` is a LangGraph coding agent that runs
+on free tiers. This is where the team learns LangChain and LangGraph on top of a router it understands.
+
+| Story | Outcome | Sub-issues |
+| --- | --- | --- |
+| [US-06](https://github.com/FarukValjevac/TerLLM/issues/23) | LangChain apps can use TerLLM as their chat model | #24 `BaseChatModel` wrapper, #25 example chain |
+| [US-07](https://github.com/FarukValjevac/TerLLM/issues/26) | Users run a LangGraph coding agent on free tiers | #27 read and search tools, #28 edit and shell with approval, #29 `terllm agent` |
+
+## When contributors join
+
+US-01 is built by the maintainer: until the project skeleton, CI and the harness exist, there is nothing to work in and
+nothing that protects `main`. Once US-01 is merged, the repository is announced and every sub-issue labelled
+`contributions welcome` is open; the easiest also carry `good first issue`. A working product is not needed first:
+the small, testable sub-issues of US-02 to US-07 are the product being built together.
+
 ## Decisions that shape the plan
 
-- **The router is our own code on `httpx`, without LangChain in v1.** LangChain's `ChatOpenAI` hides response headers
-  on success, treats OpenRouter's errors inside an HTTP 200 as answers, and retries 429s by itself, which swallows
-  `Retry-After`. All three break routing. LangChain comes back after v1 as a wrapper around the router.
+- **The router is our own code on `httpx`; LangChain sits on top of it in v2.** LangChain's `ChatOpenAI` hides
+  response headers on success, treats OpenRouter's errors inside an HTTP 200 as answers, and retries 429s by itself,
+  which swallows `Retry-After`. All three break routing, so the router talks HTTP itself. LangChain is a learning goal
+  of the project: v2 wraps the router as a LangChain chat model and builds a LangGraph agent on it.
 - **"Strongest" means first in the user's list.** TerLLM ships a default order; ranking models by measured quality
   needs evals and comes later.
 - **No streaming in v1.** `ask` waits for the whole answer, so failover never happens halfway through a reply.
@@ -61,8 +79,8 @@ One module per concern, and one way to do each thing. A module does not reach in
 
 ## Out of scope for v1
 
-`terllm serve`, the LangChain chat model, the LangGraph coding agent, evals and a ranking file, paid providers,
-streaming, and Windows-specific testing.
+`terllm serve`, evals and a ranking file, paid providers, streaming, and Windows-specific testing. LangChain and
+LangGraph are v2, above.
 
 ## Open points
 
