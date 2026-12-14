@@ -105,8 +105,8 @@ package, no CI job).
 
 ## Open points
 
-- **Default model order.** The built-in list needs real model IDs checked against both providers when US-02 starts;
-  they change fast.
+- **Default model order.** `DEFAULT_PRIORITY` in `config.py` was checked against both providers on 2026-12-14; the
+  IDs change fast, so check them again before each release.
 - **Gemini's limits are per project, not per key**, and not published. v1 trusts the 429s it receives and does not
   predict limits.
 - **LangChain moves fast.** Pin the versions in `uv.lock` and check the middleware API against the current docs when a
