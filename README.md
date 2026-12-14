@@ -56,8 +56,6 @@ The files that make this work are short enough to copy into your own projects:
 | `docs/LEARNINGS.md` | What went wrong and which rule now prevents it. |
 | `.github/workflows/` | Lint and tests on every pull request, a check of the title and the linked issue, and releases. |
 
-This project follows [GoLLM](https://github.com/FarukValjevac/GoLLM), an earlier attempt in Go. Its main lesson was to
-keep the process light: GoLLM ended up with more Markdown than code.
 
 ## Status
 
