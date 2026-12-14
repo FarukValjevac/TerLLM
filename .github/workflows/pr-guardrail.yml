@@ -22,7 +22,7 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           ACTOR: ${{ github.actor }}
         run: |
-          if [ "$BRANCH" != release-please--branches--main ] || [ "$ACTOR" != 'github-actions[bot]' ]; then
+          if [ "$BRANCH" != release-please--branches--main--components--terllm ] || [ "$ACTOR" != 'github-actions[bot]' ]; then
             echo "::error title=PR guardrail::Runs by hand only on release-please's branch, started by release-please.yml."
             exit 1
           fi
