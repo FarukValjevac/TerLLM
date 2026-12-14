@@ -15,4 +15,5 @@ def test_version_comes_from_the_package_metadata():
 
 def test_no_arguments_shows_help():
     result = runner.invoke(app, [])
+    assert result.exit_code == 2
     assert "Usage" in result.output
