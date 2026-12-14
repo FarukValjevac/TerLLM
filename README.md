@@ -71,6 +71,7 @@ This README will describe only what works.
 | `terllm status` | Each model, whether it is limited and until when, and today's usage. | v1 |
 | `terllm models` | The free models your keys give you access to. | v1 |
 | `terllm agent` | An interactive session where the agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |
+| `terllm key set <provider>` / `terllm key remove <provider>` | Store or remove a Gemini or OpenRouter key in the OS keychain; `GEMINI_API_KEY` and `OPENROUTER_API_KEY` work too. Works now. | v1 |
 
 Once v0.1.0 is released, it installs on macOS and Linux with either of:
 
