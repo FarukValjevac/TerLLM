@@ -49,3 +49,30 @@ def test_deleting_a_missing_key_is_a_clear_error():
 def test_unknown_provider_is_rejected_with_the_known_ones(call):
     with pytest.raises(keys.KeysError, match=r"Unknown provider 'openai'\. Known providers: gemini, openrouter\."):
         call("openai")
+
+
+def test_redact_replaces_keys_from_the_keychain_and_the_environment(memory_keyring, monkeypatch):
+    memory_keyring.set_password("terllm", "gemini", KEY)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "env-key-not-real")
+    assert keys.redact(f"sent {KEY} and env-key-not-real") == "sent [REDACTED] and [REDACTED]"
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        ("Authorization: Bearer sk-or-abc123", "Authorization: Bearer [REDACTED]"),
+        ("{'authorization': 'Bearer sk-or-abc123'}", "{'authorization': 'Bearer [REDACTED]'}"),
+        ('{"Authorization": "Bearer sk-or-abc123", "x": 1}', '{"Authorization": "Bearer [REDACTED]", "x": 1}'),
+        ("GET https://h/v1/models?key=AIza123&alt=json", "GET https://h/v1/models?key=[REDACTED]&alt=json"),
+        ("GET https://h/v1/models?alt=json&api_key=AIza123", "GET https://h/v1/models?alt=json&api_key=[REDACTED]"),
+        ("429 Too Many Requests, retry in 30s", "429 Too Many Requests, retry in 30s"),
+    ],
+)
+def test_redact_replaces_bearer_headers_and_key_query_parameters(text, redacted):
+    assert keys.redact(text) == redacted
+
+
+def test_redact_works_without_a_keychain(monkeypatch):
+    keyring.set_keyring(fail.Keyring())
+    monkeypatch.setenv("GEMINI_API_KEY", KEY)
+    assert keys.redact(f"error: {KEY}") == "error: [REDACTED]"

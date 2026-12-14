@@ -1,3 +1,4 @@
+import traceback
 from importlib.metadata import version
 from typing import Annotated
 
@@ -5,7 +6,16 @@ import typer
 
 from terllm import keys
 
-app = typer.Typer(no_args_is_help=True, add_completion=False)
+app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
+
+
+def run() -> None:
+    """The `terllm` entry point: an unexpected error prints its traceback with keys redacted."""
+    try:
+        app()
+    except Exception as error:
+        typer.echo(keys.redact("".join(traceback.format_exception(error))), err=True)
+        raise SystemExit(1) from None
 
 
 def _print_version(value: bool) -> None:
