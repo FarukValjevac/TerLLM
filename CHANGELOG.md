@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/FarukValjevac/TerLLM/compare/v0.1.1...v0.2.0) (2026-12-14)
+
+
+### Features
+
+* cache the models.dev catalogue for a day ([#61](https://github.com/FarukValjevac/TerLLM/issues/61)) ([02bba5e](https://github.com/FarukValjevac/TerLLM/commit/02bba5e62962d58afd3097821c649293d068b661))
+* classify provider failures into kinds with cooldowns ([#60](https://github.com/FarukValjevac/TerLLM/issues/60)) ([af920b5](https://github.com/FarukValjevac/TerLLM/commit/af920b58be25690dbf3a8ab06db9a4c3366860ca))
+* load config.json and resolve the model priority list ([#57](https://github.com/FarukValjevac/TerLLM/issues/57)) ([425cca5](https://github.com/FarukValjevac/TerLLM/commit/425cca581f24e21b8a2554845a6235c4ad278533))
+* parse rate-limit reset times from headers and bodies ([#59](https://github.com/FarukValjevac/TerLLM/issues/59)) ([095d775](https://github.com/FarukValjevac/TerLLM/commit/095d775ae948bc399a361320a822e2b98ada506a))
+* redact keys in errors and prove no command leaks one ([#58](https://github.com/FarukValjevac/TerLLM/issues/58)) ([13d9a93](https://github.com/FarukValjevac/TerLLM/commit/13d9a93d6fa68593cca4399c47fa72cfea3f2463))
+* store and read API keys in the OS keychain ([#55](https://github.com/FarukValjevac/TerLLM/issues/55)) ([327ffb7](https://github.com/FarukValjevac/TerLLM/commit/327ffb71a8caa8ebf849768dd678656933e12841))
+
 ## [0.1.1](https://github.com/FarukValjevac/TerLLM/compare/v0.1.0...v0.1.1) (2026-12-14)
 
 
