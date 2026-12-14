@@ -25,8 +25,8 @@ The order matters here, so follow it:
    read-only)". Fix every real problem it finds on the same branch. One review: do not loop.
 7. **CI.** Wait with `gh pr checks <pr> --watch`. If a check fails, read the log (`gh run view --log-failed`), fix,
    push and wait again. Never merge on red.
-8. **Merge.** Contributors and the co-maintainer stop here: the lead maintainer approves (the required check
-   `maintainer-approval` waits for that approval) and merges, and you delete the branch in your fork.
+8. **Merge.** Contributors and the co-maintainer stop here: the lead maintainer approves (he is the only code
+   owner, so no other approval merges it) and merges, and you delete the branch in your fork.
    For the maintainer's own pull requests, `main` requires a code-owner approval the author cannot give, so the
    maintainer squash-merges on green CI with `gh pr merge <pr> -R FarukValjevac/TerLLM --squash --admin`, never on red,
    deletes the branch locally and on GitHub, ticks the sub-issue's criteria and the ones of

@@ -23,13 +23,13 @@ every test runs offline.
 ## Maintainers
 
 - **[@FarukValjevac](https://github.com/FarukValjevac)**, lead maintainer: approves stories, has the final approval on
-  every pull request, releases, and owns the `maintainer only` issues and everything under `.github/`.
+  every pull request, releases, and owns the `maintainer only` issues.
 - **[@Subhadip-Paul2006](https://github.com/Subhadip-Paul2006)**, co-maintainer: reviews and approves pull requests
   and helps contributors.
 
-Both are code owners and are asked for a review on every pull request. An approval from the co-maintainer is a real
-review, but a pull request merges only once the lead maintainer has approved its latest commit too: the required
-check `maintainer-approval` makes sure of it.
+The co-maintainer's approval is a real review and often comes first, but a pull request merges only once the lead
+maintainer has approved its latest commit: he is the only code owner, `main` requires a code owner's review, and a new
+push dismisses earlier approvals.
 
 ## Picking an issue
 
