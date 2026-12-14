@@ -106,9 +106,6 @@ You don't need an API key: everything is tested offline.
 Read [CONTRIBUTING.md](CONTRIBUTING.md), then pick an issue labelled
 [good first issue](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22)
 or [contributions welcome](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22contributions%20welcome%22).
-The maintainers are [@FarukValjevac](https://github.com/FarukValjevac) (lead) and
-[@Subhadip-Paul2006](https://github.com/Subhadip-Paul2006).
-
 Have an idea for a story, or for the harness itself? [Open an issue](https://github.com/FarukValjevac/TerLLM/issues/new/choose)
 and pick a form. Security problems are reported privately, as [SECURITY.md](SECURITY.md) describes.
 

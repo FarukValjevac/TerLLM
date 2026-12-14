@@ -20,17 +20,6 @@ every test runs offline.
 - **Learning in the open.** When something goes wrong that a rule would have prevented, add a few lines to
   `docs/LEARNINGS.md`. Mistakes are useful here.
 
-## Maintainers
-
-- **[@FarukValjevac](https://github.com/FarukValjevac)**, lead maintainer: approves stories, has the final approval on
-  every pull request, releases, and owns the `maintainer only` issues.
-- **[@Subhadip-Paul2006](https://github.com/Subhadip-Paul2006)**, co-maintainer: reviews and approves pull requests
-  and helps contributors.
-
-The co-maintainer's approval is a real review and often comes first, but a pull request merges only once the lead
-maintainer has approved its latest commit: he is the only code owner, `main` requires a code owner's review, and a new
-push dismisses earlier approvals.
-
 ## Picking an issue
 
 Issues labelled [`contributions welcome`](https://github.com/FarukValjevac/TerLLM/labels/contributions%20welcome) are
@@ -88,7 +77,7 @@ as for any pull request: you are responsible for what you submit.
 - With Claude Code, run `/story US-NN` (or `/story <issue number>`). It takes the next free sub-issue of the story,
   builds it with the `implementer` agent on its own branch, opens the pull request, and has the `reviewer` agent
   check it with fresh context and read-only tools. The reviewer's answer goes into the pull request as a comment
-  starting with "Review (fresh context, read-only)". Fix what it finds before you ask the maintainers for a review.
+  starting with "Review (fresh context, read-only)". Fix what it finds before you ask for the maintainer's review.
 - With another agent, give it the [agent skills](https://github.com/FarukValjevac/agent-skills) this project is built
   with, such as [github-story-to-merge](https://github.com/FarukValjevac/agent-skills/tree/main/skills/github-story-to-merge).
 - **Understand your diff.** If a reviewer asks why a line is there, you should be able to answer.
@@ -107,8 +96,8 @@ requests or be closed.
 4. Link the issue with `Closes #<number>`.
 5. Fill in the pull request form: what and why, how it was tested.
 
-Pull requests are squash merged. A pull request merges after green CI and the lead maintainer's approval of its latest
-commit (see [Maintainers](#maintainers)). Only the lead maintainer releases: see [Releases](#releases).
+Pull requests are squash merged. A contributor's pull request merges after green CI and the maintainer's review. Only
+the maintainer releases: see [Releases](#releases).
 
 Never expose a secret: no keys, tokens, `.env` contents, local paths or private data in code, tests, docs, commits,
 issues or pasted logs. If you find one, report it privately as [SECURITY.md](SECURITY.md) describes.
