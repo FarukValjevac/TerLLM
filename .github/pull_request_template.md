@@ -4,7 +4,7 @@
 
 ## How it was tested
 
-<!-- The commands you ran. If an agent reviewed it, paste the reviewer's result here, briefly. -->
+<!-- The commands you ran. The reviewer agent's answer goes in a comment, not here. -->
 
 ## Checklist
 

@@ -6,17 +6,29 @@ built by a remote team to learn harness engineering. Read README.md for the why.
 
 ## Status
 
-Planning. No Python code yet. The v1 goal, the decisions and the module map are in docs/PLAN.md; the stories and
-their acceptance criteria are GitHub issues labelled `User Story`, split into sub-issues labelled `Issue`.
+Early. The project skeleton, CI and harness exist; the product (US-02 onwards) does not yet. The v1 goal, the
+decisions and the module map are in docs/PLAN.md; the stories and their acceptance criteria are GitHub issues
+labelled `User Story`, split into sub-issues labelled `Issue`.
 
-## Commands (once the project exists)
+## Commands
 
 ```sh
-uv sync
-uv run ruff check
-uv run ruff format --check
-uv run pytest
+uv sync                      # install Python 3.13 and every dependency from uv.lock
+uv run ruff check            # lint, same as CI
+uv run ruff format --check   # formatting; `uv run ruff format` fixes it
+uv run pytest                # all tests, offline; any network access fails
+uv run terllm --version
 ```
+
+## Layout
+
+- `src/terllm/`: the package; `cli.py` is the `terllm` command. New modules follow the map in docs/PLAN.md.
+- `tests/`: `conftest.py` blocks the network and sets UTC for every test.
+- `.claude/agents/`: `implementer` builds a sub-issue, `reviewer` reviews it read-only. `.claude/commands/story.md`
+  is `/story`.
+- `.github/workflows/`: `ci.yml` (job `check`) and `pr-guardrail.yml` (job `title-and-issue`), both required on
+  `main`.
+- `docs/LEARNINGS.md`: what went wrong and the rule that now prevents it.
 
 ## Code standards
 
@@ -26,13 +38,14 @@ uv run pytest
 - When a change does not fit the code as it is, restructure first. Don't add a second way of doing something.
 - Use LangChain's own mechanisms before writing your own: middleware for retries, limits, approval and to-do lists;
   `context_schema` with `ToolRuntime` for run state.
-- Agent instructions give a goal and rules, never numbered steps. Fixed order belongs in code.
+- TerLLM's own agent instructions (the prompts in `src/`) give a goal and rules, never numbered steps. Fixed order
+  belongs in code. Workflows for the development harness, such as `/story`, may be ordered steps.
 - Handle exceptions only where something can be done about them. No defensive code for cases that cannot happen.
 - Always `uv run`, never `python3` or `pip`.
 
 ## Rules
 
-- One story, one branch, one pull request. Title prefixed with `feat:`, `fix:`, `test:`, `docs:`, `refactor:`,
+- One sub-issue, one branch, one pull request. Title prefixed with `feat:`, `fix:`, `test:`, `docs:`, `refactor:`,
   `ci:` or `chore:`, body with `Closes #<number>`.
 - Tests never call a model or the network. Agents run on `GenericFakeChatModel`; HTTP is mocked with `respx`.
 - Inject the clock and the HTTP client. Tests run in UTC with a fixed clock.
