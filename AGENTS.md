@@ -5,7 +5,8 @@ a proof of concept built by a remote team to learn harness engineering. Read REA
 
 ## Status
 
-Planning. No Python code yet. Stories are in docs/PLAN.md; build only approved stories.
+Planning. No Python code yet. The v1 goal, the decisions and the module map are in docs/PLAN.md; the stories and
+their acceptance criteria are GitHub issues labelled `User Story`, split into sub-issues labelled `Issue`.
 
 ## Commands (once the project exists)
 
@@ -15,6 +16,15 @@ uv run ruff check
 uv run ruff format --check
 uv run pytest
 ```
+
+## Code standards
+
+- Keep it simple. Comments only when the code cannot say it.
+- One module per concern, and one way to do each thing (see the module map in docs/PLAN.md). Only `providers.py`
+  holds base URLs and opens an HTTP client. Modules do not reach into each other for helpers.
+- When a change does not fit the code as it is, restructure first. Don't add a second way of doing something.
+- Handle exceptions only where something can be done about them. No defensive code for cases that cannot happen.
+- Always `uv run`, never `python3` or `pip`.
 
 ## Rules
 
@@ -26,6 +36,8 @@ uv run pytest
   config, state or fixtures.
 - State file writes are atomic.
 - Don't lower a check, skip a test or loosen a lint rule to get CI green.
+- Green checks are not a review. Before opening a pull request, read the diff against these standards.
+- Never `git commit --no-verify`.
 - Keep Markdown short. Code over documents.
 - Only the maintainer tags or releases.
 

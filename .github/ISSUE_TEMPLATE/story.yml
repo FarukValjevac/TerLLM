@@ -1,6 +1,6 @@
 name: Story proposal
 description: Propose something TerLLM should do.
-labels: [story]
+labels: [User Story]
 body:
   - type: textarea
     id: story

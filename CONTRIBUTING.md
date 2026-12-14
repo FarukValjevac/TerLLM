@@ -11,8 +11,9 @@ every test runs offline.
 
 - **Asynchronous by default.** Nobody needs to be online at the same time. Decisions and questions go into issues and
   pull requests, so whoever comes next can read them.
-- **One story, one branch, one pull request.** Stories live in [docs/PLAN.md](docs/PLAN.md), each with checkbox
-  acceptance criteria. The maintainer approves a story before work starts.
+- **One sub-issue, one branch, one pull request.** Each story is an issue labelled `User Story` with checkbox
+  acceptance criteria, split into sub-issues small enough for one pull request. [docs/PLAN.md](docs/PLAN.md) holds
+  the goal of the version and the decisions behind it. The maintainer approves a story before work starts.
 - **One review.** A pull request gets one review and, once CI is green, it merges. No long review loops.
 - **Short writing.** A pull request description says what changed, why, and how it was tested. A few lines are
   enough. We want more code than Markdown.
@@ -29,6 +30,9 @@ To take an issue, comment that you take it and start working; you do not need to
 has taken in a comment is theirs, so pick one nobody has claimed. If you stop working on it, say so in a comment and it
 becomes free again. Take an issue only when you can finish it soon: open a pull request within 24 hours of your
 comment. Without one, the issue becomes free again.
+
+The first story, US-01 (the project skeleton, CI and the harness), is built by the maintainer. Contributor issues
+open once it is merged.
 
 Want to propose a story or a change to the harness itself? Open an issue with the matching form. Harness ideas are as
 welcome as code: a clearer rule in `AGENTS.md`, a better check in CI, a sharper reviewer prompt.
