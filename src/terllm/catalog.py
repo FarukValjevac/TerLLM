@@ -4,9 +4,10 @@ The catalogue is fetched at most once per UTC calendar day of the injected clock
 UTC date is used as it is, one from an earlier date is refreshed. The fetch time is stored inside the cache file, so
 no file time or real clock is involved. When the fetch fails (no network, a non-2xx answer, a body that is not a JSON
 object), the cache is used whatever its age; without a cache every model is unknown. A cache that cannot be read is
-treated as no cache.
+treated as no cache. A cache that cannot be written is skipped. Only the providers TerLLM uses are kept.
 """
 
+import contextlib
 import json
 import os
 import tempfile
@@ -77,9 +78,14 @@ def _read_cache(path: Path) -> tuple[datetime, dict] | None:
 
 def _write_cache(path: Path, fetched_at: datetime, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False) as file:
-        json.dump({"fetched_at": fetched_at.isoformat(), "data": data}, file)
-    os.replace(file.name, path)
+    descriptor, temp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            json.dump({"fetched_at": fetched_at.isoformat(), "data": data}, file)
+        os.replace(temp, path)
+    except OSError:
+        os.unlink(temp)
+        raise
 
 
 def load_catalog(client: httpx.Client, now: datetime, path: Path | None = None) -> Catalog:
@@ -99,5 +105,7 @@ def load_catalog(client: httpx.Client, now: datetime, path: Path | None = None) 
         data = None
     if not isinstance(data, dict):
         return Catalog(cached[1] if cached else {})
-    _write_cache(path, now, data)
+    data = {key: data[key] for key in PROVIDERS.values() if key in data}
+    with contextlib.suppress(OSError):
+        _write_cache(path, now, data)
     return Catalog(data)

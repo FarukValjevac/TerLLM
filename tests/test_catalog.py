@@ -5,10 +5,12 @@ from pathlib import Path
 import httpx
 import pytest
 
+from terllm import catalog as catalog_module
 from terllm.catalog import URL, Catalog, ModelInfo, load_catalog
 from terllm.config import ModelId
 
-CATALOGUE = json.loads((Path(__file__).parent / "fixtures" / "models_dev_api.json").read_text(encoding="utf-8"))
+RECORDED = json.loads((Path(__file__).parent / "fixtures" / "models_dev_api.json").read_text(encoding="utf-8"))
+CATALOGUE = {key: RECORDED[key] for key in ("google", "openrouter")}
 MORNING = datetime(2026, 12, 14, 0, 0, 1, tzinfo=UTC)
 NIGHT = datetime(2026, 12, 14, 23, 59, 59, tzinfo=UTC)
 NEXT_DAY = datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC)
@@ -27,11 +29,13 @@ def client():
         yield client
 
 
-def test_fetches_the_catalogue_and_caches_it(respx_mock, client, path):
-    respx_mock.get(URL).respond(json=CATALOGUE)
+def test_fetches_the_catalogue_and_caches_only_terllm_providers(respx_mock, client, path):
+    respx_mock.get(URL).respond(json=RECORDED)
 
     catalog = load_catalog(client, MORNING, path)
 
+    assert "anthropic" in RECORDED
+    assert catalog.data == CATALOGUE
     assert catalog.lookup(HYDROGEN) == ModelInfo(1048576, 65536, True)
     assert json.loads(path.read_text(encoding="utf-8")) == {"fetched_at": MORNING.isoformat(), "data": CATALOGUE}
     assert [p.name for p in path.parent.iterdir()] == [path.name]
@@ -89,6 +93,28 @@ def test_offline_without_a_cache_every_model_is_unknown(respx_mock, client, path
     assert catalog.lookup(HYDROGEN) is None
     assert catalog.lookup(GLM) is None
     assert not path.exists()
+
+
+def test_a_cache_folder_that_cannot_be_created_still_gives_the_catalogue(respx_mock, client, tmp_path):
+    (tmp_path / "cache").write_text("a file, not a folder", encoding="utf-8")
+    respx_mock.get(URL).respond(json=CATALOGUE)
+
+    catalog = load_catalog(client, MORNING, tmp_path / "cache" / "models.dev.json")
+
+    assert catalog.lookup(HYDROGEN) == ModelInfo(1048576, 65536, True)
+
+
+def test_a_failed_replace_removes_the_temp_file(respx_mock, client, path, monkeypatch):
+    def fail(source, target):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(catalog_module.os, "replace", fail)
+    respx_mock.get(URL).respond(json=CATALOGUE)
+
+    catalog = load_catalog(client, MORNING, path)
+
+    assert catalog.lookup(GLM) == ModelInfo(1048576, 131072, True)
+    assert list(path.parent.iterdir()) == []
 
 
 @pytest.mark.parametrize(
