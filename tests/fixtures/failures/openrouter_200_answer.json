@@ -1,0 +1,14 @@
+{
+  "status": 200,
+  "provider": "openrouter",
+  "headers": {"X-RateLimit-Limit": "20", "X-RateLimit-Remaining": "19"},
+  "body": {
+    "id": "gen-made-up-2",
+    "object": "chat.completion",
+    "model": "example/model-x:free",
+    "choices": [
+      {"index": 0, "message": {"role": "assistant", "content": "The entry point is cli.py."}, "finish_reason": "stop"}
+    ],
+    "usage": {"prompt_tokens": 120, "completion_tokens": 9, "total_tokens": 129}
+  }
+}

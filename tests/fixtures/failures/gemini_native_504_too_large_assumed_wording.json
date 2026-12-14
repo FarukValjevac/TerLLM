@@ -1,0 +1,12 @@
+{
+  "status": 504,
+  "provider": "gemini",
+  "headers": {},
+  "body": {
+    "error": {
+      "code": 504,
+      "message": "Deadline exceeded: the request payload size is too large to process in time.",
+      "status": "DEADLINE_EXCEEDED"
+    }
+  }
+}

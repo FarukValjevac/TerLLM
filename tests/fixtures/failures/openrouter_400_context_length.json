@@ -1,0 +1,12 @@
+{
+  "status": 400,
+  "provider": "openrouter",
+  "headers": {},
+  "body": {
+    "error": {
+      "code": 400,
+      "message": "This endpoint's maximum context length is 131072 tokens. However, you requested about 210000 tokens. Please reduce the length of either one, or use the \"middle-out\" transform to compress your prompt automatically.",
+      "metadata": {"provider_name": null}
+    }
+  }
+}

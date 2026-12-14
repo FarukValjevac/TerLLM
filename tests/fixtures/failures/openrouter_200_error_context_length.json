@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "provider": "openrouter",
+  "headers": {},
+  "body": {
+    "error": {
+      "code": 400,
+      "message": "Provider returned error",
+      "metadata": {"provider_name": "ExampleHost", "error_type": "context_length_exceeded"}
+    }
+  }
+}

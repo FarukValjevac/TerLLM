@@ -1,0 +1,14 @@
+{
+  "status": 500,
+  "provider": "gemini",
+  "headers": {},
+  "body": [
+    {
+      "error": {
+        "code": 500,
+        "message": "Request exceeds the input token limit for this model.",
+        "status": "INTERNAL"
+      }
+    }
+  ]
+}

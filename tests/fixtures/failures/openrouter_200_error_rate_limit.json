@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "provider": "openrouter",
+  "headers": {"Retry-After": "45"},
+  "body": {
+    "error": {
+      "code": 502,
+      "message": "Provider returned error",
+      "metadata": {"provider_name": "ExampleHost", "error_type": "rate_limit_exceeded"}
+    }
+  }
+}

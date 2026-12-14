@@ -1,0 +1,14 @@
+{
+  "status": 200,
+  "provider": "gemini",
+  "headers": {"content-type": "application/json"},
+  "body": {
+    "id": "made-up-id",
+    "object": "chat.completion",
+    "model": "gemini-example-flash",
+    "choices": [
+      {"index": 0, "message": {"role": "assistant", "content": "Tests live in tests/."}, "finish_reason": "stop"}
+    ],
+    "usage": {"prompt_tokens": 80, "completion_tokens": 6, "total_tokens": 86}
+  }
+}

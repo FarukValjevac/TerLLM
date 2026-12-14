@@ -1,0 +1,6 @@
+{
+  "status": 503,
+  "provider": "openrouter",
+  "headers": {},
+  "body": {"error": {"code": 503, "message": "No instances available", "metadata": {"provider_name": "ExampleHost"}}}
+}
