@@ -38,6 +38,13 @@ The first version has three commands:
 | `terllm status` | Shows each model, whether it is limited and until when, and today's usage. |
 | `terllm models` | Lists the models your keys give you access to. |
 
+Once v0.1.0 is released, it installs on macOS and Linux with either of:
+
+```sh
+brew install FarukValjevac/tap/terllm
+uv tool install terllm
+```
+
 Later, `terllm serve` will offer an OpenAI-compatible endpoint on `127.0.0.1`, so other tools can use TerLLM as their
 model.
 
