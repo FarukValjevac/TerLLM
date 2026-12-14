@@ -6,17 +6,29 @@ built by a remote team to learn harness engineering. Read README.md for the why.
 
 ## Status
 
-Planning. No Python code yet. The v1 goal, the decisions and the module map are in docs/PLAN.md; the stories and
-their acceptance criteria are GitHub issues labelled `User Story`, split into sub-issues labelled `Issue`.
+Early. The project skeleton, CI and harness exist; the product (US-02 onwards) does not yet. The v1 goal, the
+decisions and the module map are in docs/PLAN.md; the stories and their acceptance criteria are GitHub issues
+labelled `User Story`, split into sub-issues labelled `Issue`.
 
-## Commands (once the project exists)
+## Commands
 
 ```sh
-uv sync
-uv run ruff check
-uv run ruff format --check
-uv run pytest
+uv sync                      # install Python 3.13 and every dependency from uv.lock
+uv run ruff check            # lint, same as CI
+uv run ruff format --check   # formatting; `uv run ruff format` fixes it
+uv run pytest                # all tests, offline; any network access fails
+uv run terllm --version
 ```
+
+## Layout
+
+- `src/terllm/`: the package; `cli.py` is the `terllm` command. New modules follow the map in docs/PLAN.md.
+- `tests/`: `conftest.py` blocks the network and sets UTC for every test.
+- `.claude/agents/`: `implementer` builds a sub-issue, `reviewer` reviews it read-only. `.claude/commands/story.md`
+  is `/story`.
+- `.github/workflows/`: `ci.yml` (job `check`) and `pr-guardrail.yml` (job `title-and-issue`), both required on
+  `main`.
+- `docs/LEARNINGS.md`: what went wrong and the rule that now prevents it.
 
 ## Code standards
 

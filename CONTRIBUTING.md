@@ -55,8 +55,8 @@ uv run ruff format --check   # formatting; `uv run ruff format` fixes it
 uv run pytest                # all tests, offline
 ```
 
-These commands start working once the first story has added the Python project. CI runs the same commands on every
-pull request; if a check fails, its log says what to fix.
+CI runs the same commands on every pull request, and checks that its title has a prefix and its body closes an issue.
+If a check fails, its log says what to fix.
 
 ## Tests
 
@@ -74,8 +74,10 @@ Most work here is done with a coding agent, and that is the point: you learn how
 as for any pull request: you are responsible for what you submit.
 
 - Point your agent to [AGENTS.md](AGENTS.md): the commands, the layout and the rules it must follow.
-- With Claude Code, run `/story US-NN` to build a story. The implementer agent writes it, and the reviewer agent checks
-  it with fresh context. Paste the reviewer's result into your pull request.
+- With Claude Code, run `/story US-NN` (or `/story <issue number>`). It takes the next free sub-issue of the story,
+  builds it with the `implementer` agent on its own branch, opens the pull request, and has the `reviewer` agent
+  check it with fresh context and read-only tools. The reviewer's answer goes into the pull request as a comment
+  starting with "Review (fresh context, read-only)". Fix what it finds before you ask for the maintainer's review.
 - With another agent, give it the [agent skills](https://github.com/FarukValjevac/agent-skills) this project is built
   with, such as [github-story-to-merge](https://github.com/FarukValjevac/agent-skills/tree/main/skills/github-story-to-merge).
 - **Understand your diff.** If a reviewer asks why a line is there, you should be able to answer.
