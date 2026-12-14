@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/FarukValjevac/TerLLM/compare/v0.1.0...v0.1.1) (2026-12-14)
+
+
+### Documentation
+
+* add a co-maintainer whose approval needs the lead maintainer's too ([#50](https://github.com/FarukValjevac/TerLLM/issues/50)) ([c54ed49](https://github.com/FarukValjevac/TerLLM/commit/c54ed49ee99c0fc43971ebdb593ae6a95457659c))
+* undo the co-maintainer setup ([#54](https://github.com/FarukValjevac/TerLLM/issues/54)) ([2f1e6f1](https://github.com/FarukValjevac/TerLLM/commit/2f1e6f102574f7b3357fc9cf255f63fe72090549))
+
 ## 0.1.0 (2026-12-14)
 
 
