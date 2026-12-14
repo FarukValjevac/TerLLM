@@ -1,2 +1,6 @@
-# Every file needs the maintainer's review before it is merged.
-* @FarukValjevac
+# Both maintainers are code owners and can approve. A pull request also needs the lead maintainer's approval
+# (the required check maintainer-approval), so a co-maintainer's approval alone does not merge it.
+* @FarukValjevac @Subhadip-Paul2006
+
+# Workflows, scripts and this file decide what may merge: only the lead maintainer approves changes to them.
+/.github/ @FarukValjevac
