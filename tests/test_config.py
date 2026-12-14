@@ -121,6 +121,13 @@ def test_malformed_json_names_the_line(tmp_path):
         config.load_config(path)
 
 
+def test_a_file_that_is_not_utf8_is_an_error(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_bytes(b'{"priority": ["\xff"]}')
+    with pytest.raises(ConfigError, match="not valid UTF-8"):
+        config.load_config(path)
+
+
 @pytest.mark.parametrize(
     ("content", "message"),
     [

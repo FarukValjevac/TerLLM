@@ -85,6 +85,8 @@ def load_config(path: Path | None = None) -> Config:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return Config()
+    except UnicodeDecodeError:
+        raise ConfigError(f"{path} is not valid UTF-8 text.") from None
     except json.JSONDecodeError as error:
         raise ConfigError(
             f"{path} is not valid JSON: line {error.lineno}, column {error.colno}: {error.msg}."
