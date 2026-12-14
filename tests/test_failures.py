@@ -36,17 +36,24 @@ EXPECTED = {
     "gemini_openai_429_resource_exhausted": (RATE_LIMITED, NOW + limits.DEFAULT_WAIT, True),
     "openrouter_401_invalid_key": (KEY, None, False),
     "openrouter_402_no_credits": (KEY, None, False),
-    "gemini_openai_401_invalid_key": (KEY, None, False),
+    "gemini_native_400_api_key_invalid": (KEY, None, False),
+    "gemini_openai_400_api_key_invalid": (KEY, None, False),
+    "gemini_native_400_failed_precondition": (KEY, None, False),
     "gemini_native_403_permission_denied": (KEY, None, False),
     "openrouter_404_model_gone": (GONE, NOW + MODEL_GONE_COOLDOWN, False),
     "gemini_native_404_model_gone": (GONE, NOW + MODEL_GONE_COOLDOWN, False),
+    "openrouter_400_invalid_model_id": (GONE, NOW + MODEL_GONE_COOLDOWN, False),
     "openrouter_404_no_tool_support": (REQUEST, None, False),
     "openrouter_400_context_length": (REQUEST, None, False),
     "openrouter_200_error_context_length": (REQUEST, None, False),
     "gemini_openai_400_too_large": (REQUEST, None, False),
-    "gemini_openai_500_too_large": (REQUEST, None, False),
-    "gemini_native_504_too_large": (REQUEST, None, False),
+    "gemini_native_400_invalid_argument": (REQUEST, None, False),
+    "gemini_openai_500_too_large_assumed_wording": (REQUEST, None, False),
+    "gemini_native_504_too_large_assumed_wording": (REQUEST, None, False),
     "gemini_openai_500_internal": (TRANSIENT, NOW + TRANSIENT_COOLDOWN, False),
+    "gemini_native_500_internal": (TRANSIENT, NOW + TRANSIENT_COOLDOWN, False),
+    "gemini_openai_504_deadline_exceeded": (TRANSIENT, NOW + TRANSIENT_COOLDOWN, False),
+    "gemini_native_504_deadline_exceeded": (TRANSIENT, NOW + TRANSIENT_COOLDOWN, False),
     "openrouter_503_unavailable": (TRANSIENT, NOW + TRANSIENT_COOLDOWN, False),
     "openrouter_200_choice_error": (TRANSIENT, NOW + TRANSIENT_COOLDOWN, False),
 }
@@ -99,12 +106,6 @@ def test_an_error_inside_http_200_is_never_an_answer(name):
 def test_a_malformed_error_inside_http_200_is_transient(body):
     failure = classify_failure(200, {}, body, "openrouter", NOW)
     assert (failure.kind, failure.cooldown_until) == (TRANSIENT, NOW + TRANSIENT_COOLDOWN)
-
-
-@pytest.mark.parametrize("status", [504, 500])
-def test_a_gemini_server_error_without_size_wording_is_transient(status):
-    body = {"error": {"code": status, "message": "Deadline Exceeded", "status": "DEADLINE_EXCEEDED"}}
-    assert classify_failure(status, {}, body, "gemini", NOW).kind == TRANSIENT
 
 
 def test_a_timeout_is_transient():

@@ -67,12 +67,33 @@ def _epoch_reset(headers: Mapping[str, str]) -> datetime | None:
     return datetime.fromtimestamp(epoch, UTC)
 
 
+def _error(body: object) -> dict | None:
+    """The error object of a response, or None for an answer. Gemini's OpenAI-compatible endpoint wraps it in a list;
+    OpenRouter can put it at the top of an HTTP 200 body or on a choice with `finish_reason: "error"`."""
+    if isinstance(body, list) and body:
+        body = body[0]
+    if not isinstance(body, dict):
+        return None
+    if isinstance(error := body.get("error"), dict):
+        return error
+    if error is not None:
+        return {"message": str(error)}
+    choices = body.get("choices")
+    for choice in choices if isinstance(choices, list) else []:
+        if isinstance(choice, dict) and choice.get("finish_reason") == "error":
+            return choice.get("error") if isinstance(choice.get("error"), dict) else {}
+    return None
+
+
+def _details(error: dict, type_name: str) -> list[dict]:
+    """The entries of a Google error's `details` list whose `@type` ends in `type_name`."""
+    details = error.get("details")
+    entries = details if isinstance(details, list) else []
+    return [entry for entry in entries if isinstance(entry, dict) and str(entry.get("@type", "")).endswith(type_name)]
+
+
 def _retry_delay(body: object, now: datetime) -> datetime | None:
-    error = body.get("error") if isinstance(body, dict) else None
-    details = error.get("details") if isinstance(error, dict) else None
-    for detail in details if isinstance(details, list) else []:
-        if not isinstance(detail, dict) or not str(detail.get("@type", "")).endswith("google.rpc.RetryInfo"):
-            continue
+    for detail in _details(_error(body) or {}, "google.rpc.RetryInfo"):
         delay = detail.get("retryDelay")
         if isinstance(delay, str) and (parsed := _duration(delay)) is not None:
             return now + parsed
@@ -110,6 +131,7 @@ TIMEOUT = 0
 MODEL_GONE_COOLDOWN = timedelta(hours=24)
 TRANSIENT_COOLDOWN = timedelta(seconds=30)
 
+_INVALID_MODEL = re.compile(r"not a valid model", re.IGNORECASE)
 _NO_TOOLS = re.compile(r"support tools|tool[ _](?:use|calling)|function[ _]calling", re.IGNORECASE)
 _TOO_LARGE = re.compile(
     r"\btokens?\b|context[ _](?:length|window)|too (?:large|long)|\bsize\b|\blimit\b",
@@ -133,24 +155,6 @@ class Failure:
     message: str
 
 
-def _error(body: object) -> dict | None:
-    """The error object of a response, or None for an answer. Gemini's OpenAI-compatible endpoint wraps it in a list;
-    OpenRouter can put it at the top of an HTTP 200 body or on a choice with `finish_reason: "error"`."""
-    if isinstance(body, list) and body:
-        body = body[0]
-    if not isinstance(body, dict):
-        return None
-    if isinstance(error := body.get("error"), dict):
-        return error
-    if error is not None:
-        return {"message": str(error)}
-    choices = body.get("choices")
-    for choice in choices if isinstance(choices, list) else []:
-        if isinstance(choice, dict) and choice.get("finish_reason") == "error":
-            return choice.get("error") if isinstance(choice.get("error"), dict) else {}
-    return None
-
-
 def _code(error: dict) -> int | None:
     code = error.get("code")
     if isinstance(code, int):
@@ -164,10 +168,16 @@ def classify_failure(
     """The failure class and cooldown of a model call, or None for a valid answer.
 
     Works on plain data so it stays free of LangChain and the OpenAI SDK: the caller (the failover middleware) unpacks
-    `openai.APIStatusError` (`status_code`, `response.headers`, `body`) or a successful call's `response_metadata`
-    (status 200, its headers and body) into `status`, `headers` and the parsed JSON `body` (None when there is none).
-    `status` is `TIMEOUT` (0) for a timeout or a connection failure without a response. `provider` is `gemini` or
-    `openrouter`. An error inside an HTTP 200 is a failure, classified by the error's own code and type.
+    `openai.APIStatusError` (`status_code`, `response.headers`, `response.json()`) or a successful call's
+    `response_metadata` (status 200, its headers and body) into `status`, `headers` and the full parsed JSON `body`
+    (None when there is none). Not `exc.body`: the SDK sets it to the inner `error` object only. `status` is `TIMEOUT`
+    (0) for a timeout or a connection failure without a response. `provider` is `gemini` or `openrouter`. An error
+    inside an HTTP 200 is a failure, classified by the error's own code and type.
+
+    Gemini can answer a prompt that is too large with a 500 or 504. Only one whose message mentions tokens, context
+    length, size or a limit counts as request at fault; one with a generic message ("An internal error has occurred",
+    "Deadline Exceeded") is transient, because the text cannot tell them apart. The real protection is checking the
+    prompt size against the catalogue before sending (US-04, #16).
 
     The message is TerLLM's own wording and never quotes the response, the request, a key or a header.
     """
@@ -186,18 +196,19 @@ def classify_failure(
     if code == TIMEOUT:
         return failure(FailureKind.TRANSIENT, f"{provider} did not answer in time", TRANSIENT_COOLDOWN)
     if code == 429 or error_type == "rate_limit_exceeded" or error.get("status") == "RESOURCE_EXHAUSTED":
-        until, is_estimate = reset_time(headers, {"error": error}, now)
+        until, is_estimate = reset_time(headers, body, now)
         when = f"about {until:%H:%M} UTC" if is_estimate else f"{until:%H:%M:%S} UTC"
         return Failure(FailureKind.RATE_LIMITED, until, is_estimate, f"{provider} rate limit hit, resets at {when}")
-    if code in (401, 402, 403):
-        return failure(FailureKind.KEY_OR_ACCOUNT, f"{provider} refused the key: check the key or the account")
+    bad_key = any(info.get("reason") == "API_KEY_INVALID" for info in _details(error, "google.rpc.ErrorInfo"))
+    if code in (401, 402, 403) or bad_key or error.get("status") == "FAILED_PRECONDITION":
+        return failure(FailureKind.KEY_OR_ACCOUNT, f"{provider} refused the call: check the key or the account")
     if code in (400, 404, 413, 422) and _NO_TOOLS.search(text):
         return failure(FailureKind.REQUEST_AT_FAULT, "this model does not support tool use, skipping it")
     can_be_too_large = code in (400, 413) or (provider == "gemini" and code in (500, 504))
     if error_type == "context_length_exceeded" or (can_be_too_large and _TOO_LARGE.search(text)):
         return failure(FailureKind.REQUEST_AT_FAULT, "the prompt is too large for this model, skipping it")
+    if code == 404 or (code == 400 and _INVALID_MODEL.search(text)):
+        return failure(FailureKind.MODEL_GONE, f"{provider} no longer serves this model", MODEL_GONE_COOLDOWN)
     if code in (400, 413, 422):
         return failure(FailureKind.REQUEST_AT_FAULT, f"{provider} rejected the request, skipping this model")
-    if code == 404:
-        return failure(FailureKind.MODEL_GONE, f"{provider} no longer serves this model", MODEL_GONE_COOLDOWN)
     return failure(FailureKind.TRANSIENT, f"{provider} failed, retrying in a moment", TRANSIENT_COOLDOWN)

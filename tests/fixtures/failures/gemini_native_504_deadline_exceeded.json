@@ -1,0 +1,6 @@
+{
+  "status": 504,
+  "provider": "gemini",
+  "headers": {},
+  "body": {"error": {"code": 504, "message": "Deadline Exceeded", "status": "DEADLINE_EXCEEDED"}}
+}

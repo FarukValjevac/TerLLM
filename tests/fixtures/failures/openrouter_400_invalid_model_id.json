@@ -1,0 +1,6 @@
+{
+  "status": 400,
+  "provider": "openrouter",
+  "headers": {},
+  "body": {"error": {"code": 400, "message": "example/retired-model:free is not a valid model ID"}}
+}
