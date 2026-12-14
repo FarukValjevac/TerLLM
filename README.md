@@ -1,5 +1,7 @@
 # TerLLM
 
+[![CI](https://github.com/FarukValjevac/TerLLM/actions/workflows/ci.yml/badge.svg)](https://github.com/FarukValjevac/TerLLM/actions/workflows/ci.yml)
+
 **A coding agent in your terminal that runs on free LLM tiers, and switches models when one runs out.**
 
 TerLLM is a coding agent built with [LangChain](https://docs.langchain.com/). You ask about your project; it reads and
