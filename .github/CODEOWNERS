@@ -1,3 +1,2 @@
-# The lead maintainer is the only code owner, so every pull request needs his approval to merge.
-# The co-maintainer (see CONTRIBUTING.md) reviews and approves too, but that approval alone does not merge.
+# Every file needs the maintainer's review before it is merged.
 * @FarukValjevac
