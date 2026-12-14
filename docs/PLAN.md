@@ -11,6 +11,7 @@ v1 is done when:
 
 - every story below is closed, with all its criteria ticked;
 - a fresh clone passes `uv sync && uv run pytest` with no API key and no network;
+- v0.1.0 installs with `brew install FarukValjevac/tap/terllm` and `uv tool install terllm` on macOS and Linux;
 - one real session of `terllm ask` with real keys fails over on a real limit and switches back afterwards;
 - a new contributor can take a `good first issue` and ship it with `/story`, using only `CONTRIBUTING.md`.
 
@@ -29,6 +30,7 @@ order; each builds on the one before. Progress is on the [board](https://github.
 | [US-03](https://github.com/FarukValjevac/TerLLM/issues/9) | TerLLM knows why a model failed and until when | #10 reset times, #11 failure classes, #12 catalogue |
 | [US-04](https://github.com/FarukValjevac/TerLLM/issues/13) | Users get an answer even when a model runs out | #14 client, #15 state, #16 router, #17 `ask` |
 | [US-05](https://github.com/FarukValjevac/TerLLM/issues/18) | Users see which models they have and which are limited | #19 `models`, #20 `status` |
+| [US-08](https://github.com/FarukValjevac/TerLLM/issues/30) | Users install TerLLM with Homebrew or uv | #31 release pull request, #32 PyPI, #33 Homebrew formula |
 
 The acceptance criteria live in the issues, not here, so there is one place to tick them.
 
@@ -59,6 +61,10 @@ the small, testable sub-issues of US-02 to US-07 are the product being built tog
   needs evals and comes later.
 - **No streaming in v1.** `ask` waits for the whole answer, so failover never happens halfway through a reply.
 - **Free tiers only.** Gemini (AI Studio) and OpenRouter `:free` models. Paid keys as a fallback come after v1.
+- **Releases follow pq-readiness.** release-please keeps one release pull request; publishing its draft release puts
+  the version on PyPI (trusted publishing, no token) and updates `Formula/terllm.rb` in the existing
+  [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap). macOS and Linux only. Only the maintainer merges the
+  release pull request and publishes.
 - **Privacy is visible.** Adding a Gemini key prints a warning that the free tier may use prompts for training.
 - **Tests never call the network.** HTTP is mocked with `respx`, the clock is injected, and tests run in UTC.
 
@@ -79,7 +85,7 @@ One module per concern, and one way to do each thing. A module does not reach in
 
 ## Out of scope for v1
 
-`terllm serve`, evals and a ranking file, paid providers, streaming, and Windows-specific testing. LangChain and
+`terllm serve`, evals and a ranking file, paid providers, streaming, and Windows (no package, no CI job). LangChain and
 LangGraph are v2, above.
 
 ## Open points
