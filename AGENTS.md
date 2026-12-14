@@ -26,8 +26,8 @@ uv run terllm --version
 - `tests/`: `conftest.py` blocks the network and sets UTC for every test.
 - `.claude/agents/`: `implementer` builds a sub-issue, `reviewer` reviews it read-only. `.claude/commands/story.md`
   is `/story`.
-- `.github/workflows/`: `ci.yml` (job `check`) and `pr-guardrail.yml` (job `title-and-issue`), both required on
-  `main`; `dependency-review.yml` fails a pull request that adds a vulnerable dependency (not required, because
+- `.github/workflows/`: `ci.yml` (job `check`), `pr-guardrail.yml` (job `title-and-issue`) and
+  `maintainer-approval.yml` (passes once the lead maintainer approved the head commit), all required on `main`; `dependency-review.yml` fails a pull request that adds a vulnerable dependency (not required, because
   release pull requests do not run it; never merge while it is red).
 - `release-please-config.json`, `.release-please-manifest.json`, `release-please.yml`: the release pull request.
   Never edit the version or `CHANGELOG.md` by hand, and never merge the release pull request or publish a release.
