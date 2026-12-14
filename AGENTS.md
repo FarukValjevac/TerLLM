@@ -55,7 +55,8 @@ uv run terllm --version
 - Tests never call a model or the network. Agents run on `GenericFakeChatModel`; HTTP is mocked with `respx`.
 - Inject the clock and the HTTP client. Tests run in UTC with a fixed clock.
 - Keys come from the OS keychain (`keyring`), then environment variables. Never write a key to output, errors, logs,
-  config, state or fixtures.
+  config, state or fixtures. An error or log message that can hold a request or response goes through
+  `keys.redact`; a new command joins the table in `tests/test_leaks.py`.
 - State file writes are atomic.
 - Don't lower a check, skip a test or loosen a lint rule to get CI green.
 - Green checks are not a review. Before opening a pull request, read the diff against these standards.
