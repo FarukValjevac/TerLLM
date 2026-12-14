@@ -9,6 +9,7 @@ permissions: {}
 
 jobs:
   title-and-issue:
+    # Bot pull requests (release-please, Dependabot) close no issue, so they skip this check.
     if: github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     steps:
