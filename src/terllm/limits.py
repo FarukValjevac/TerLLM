@@ -39,7 +39,7 @@ def _retry_after(headers: Mapping[str, str], now: datetime) -> datetime | None:
         return now + delay
     try:
         date = parsedate_to_datetime(value)
-    except (TypeError, ValueError):
+    except ValueError:
         return None
     return date if date.tzinfo else date.replace(tzinfo=UTC)
 
@@ -84,7 +84,8 @@ def reset_time(headers: Mapping[str, str], body: object, now: datetime) -> tuple
     Sources in order, the first that gives a time wins: `Retry-After` (seconds or an HTTP date), the latest
     `x-ratelimit-reset-<name>` whose `x-ratelimit-remaining-<name>` is 0, OpenRouter's epoch `X-RateLimit-Reset`
     (milliseconds above 1e11), Gemini's `retryDelay` in the body. A value that cannot be parsed is skipped. Without
-    any, the estimate is `now` plus `DEFAULT_WAIT`. A reset time in the past is `now`.
+    any, the estimate is `now` plus `DEFAULT_WAIT`. A reset time in the past is `now`. `now` must be timezone-aware
+    (the injected clock gives UTC).
     """
     lowered = {name.lower(): value for name, value in headers.items()}
     sources: list[Callable[[], datetime | None]] = [
