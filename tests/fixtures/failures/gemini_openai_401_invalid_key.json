@@ -1,0 +1,14 @@
+{
+  "status": 401,
+  "provider": "gemini",
+  "headers": {},
+  "body": [
+    {
+      "error": {
+        "code": 401,
+        "message": "API key not valid. Please pass a valid API key.",
+        "status": "UNAUTHENTICATED"
+      }
+    }
+  ]
+}

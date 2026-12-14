@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "provider": "openrouter",
+  "headers": {},
+  "body": {
+    "id": "gen-made-up-1",
+    "object": "chat.completion",
+    "model": "example/model-x:free",
+    "choices": [
+      {
+        "index": 0,
+        "message": {"role": "assistant", "content": ""},
+        "finish_reason": "error",
+        "error": {"code": 502, "message": "Upstream provider disconnected", "metadata": {"error_type": "provider_unavailable"}}
+      }
+    ]
+  }
+}

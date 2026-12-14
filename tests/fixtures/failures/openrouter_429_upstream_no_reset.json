@@ -1,0 +1,16 @@
+{
+  "status": 429,
+  "provider": "openrouter",
+  "headers": {},
+  "body": {
+    "error": {
+      "code": 429,
+      "message": "Provider returned error",
+      "metadata": {
+        "raw": "example/model-x:free is temporarily rate-limited upstream. Please retry shortly.",
+        "provider_name": "ExampleHost",
+        "error_type": "rate_limit_exceeded"
+      }
+    }
+  }
+}

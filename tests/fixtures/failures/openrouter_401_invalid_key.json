@@ -1,0 +1,6 @@
+{
+  "status": 401,
+  "provider": "openrouter",
+  "headers": {},
+  "body": {"error": {"code": 401, "message": "No auth credentials found"}}
+}
