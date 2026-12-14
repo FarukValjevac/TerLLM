@@ -19,13 +19,14 @@ It is a proof of concept. The goal is to learn together and to show what a clean
 project, not to ship a polished product. Expect rough edges, decisions that change, and plenty of room to shape it.
 
 The team is remote and asynchronous. Nobody needs to be online at the same time: work is split into small stories,
-each story is one branch and one pull request, and the conversation happens in issues and reviews. If you want to
+each sub-issue is one branch and one pull request, and the conversation happens in issues and reviews. If you want to
 learn how teams work with coding agents, this is a good place to practise.
 
 ## Status
 
-Planning. There is no code yet. The first stories are being written in [docs/PLAN.md](docs/PLAN.md), and this README
-will describe only what works once it does.
+Planning. There is no code yet. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md); the stories are
+[issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22),
+tracked on the [board](https://github.com/users/FarukValjevac/projects/15). This README will describe only what works.
 
 ## What it will do
 
@@ -68,7 +69,7 @@ into your own projects:
 | File | What it teaches |
 | --- | --- |
 | `AGENTS.md` | Everything a coding agent needs on its first message: what the project is, the commands, the layout, the rules and the traps. Under 100 lines. |
-| `docs/PLAN.md` | Stories with checkbox acceptance criteria. The maintainer approves them before work starts. |
+| `docs/PLAN.md` | The goal of a version, the decisions behind it and the module map. Stories and their checkbox criteria are GitHub issues. |
 | `.claude/agents/` | Two roles: an implementer builds a story, a reviewer checks it with fresh context and read-only access. |
 | `.claude/commands/story.md` | `/story US-NN`: one branch, one pull request, one review, merge on green CI. |
 | `docs/LEARNINGS.md` | A few lines whenever something goes wrong that a rule would have prevented. |
@@ -83,7 +84,7 @@ The rules we keep:
 - Only the maintainer tags and releases.
 
 This project follows [GoLLM](https://github.com/FarukValjevac/GoLLM), an earlier attempt in Go. Its main lesson:
-keep the process light. GoLLM ended up with more Markdown than code. Here it is one pull request per story, one
+keep the process light. GoLLM ended up with more Markdown than code. Here it is one pull request per sub-issue, one
 review and short descriptions.
 
 ## Contributing

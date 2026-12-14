@@ -11,8 +11,9 @@ every test runs offline.
 
 - **Asynchronous by default.** Nobody needs to be online at the same time. Decisions and questions go into issues and
   pull requests, so whoever comes next can read them.
-- **One story, one branch, one pull request.** Stories live in [docs/PLAN.md](docs/PLAN.md), each with checkbox
-  acceptance criteria. The maintainer approves a story before work starts.
+- **One sub-issue, one branch, one pull request.** Each story is an issue labelled `User Story` with checkbox
+  acceptance criteria, split into sub-issues small enough for one pull request. [docs/PLAN.md](docs/PLAN.md) holds
+  the goal of the version and the decisions behind it. The maintainer approves a story before work starts.
 - **One review.** A pull request gets one review and, once CI is green, it merges. No long review loops.
 - **Short writing.** A pull request description says what changed, why, and how it was tested. A few lines are
   enough. We want more code than Markdown.
