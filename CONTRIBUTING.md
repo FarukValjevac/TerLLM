@@ -1,0 +1,102 @@
+# Contributing
+
+Contributions are welcome. TerLLM is a proof of concept that a remote team builds together to learn harness
+engineering: how people and coding agents share one codebase through small stories, clear rules and automatic
+checks. The tool matters, but how we build it matters as much.
+
+Setup should never be the hard part. There is no database, no server and no `.env` file, and you need no API key:
+every test runs offline.
+
+## How we work as a remote team
+
+- **Asynchronous by default.** Nobody needs to be online at the same time. Decisions and questions go into issues and
+  pull requests, so whoever comes next can read them.
+- **One story, one branch, one pull request.** Stories live in [docs/PLAN.md](docs/PLAN.md), each with checkbox
+  acceptance criteria. The maintainer approves a story before work starts.
+- **One review.** A pull request gets one review and, once CI is green, it merges. No long review loops.
+- **Short writing.** A pull request description says what changed, why, and how it was tested. A few lines are
+  enough. We want more code than Markdown.
+- **Learning in the open.** When something goes wrong that a rule would have prevented, add a few lines to
+  `docs/LEARNINGS.md`. Mistakes are useful here.
+
+## Picking an issue
+
+Issues labelled [`contributions welcome`](https://github.com/FarukValjevac/TerLLM/labels/contributions%20welcome) are
+open to everyone, whether this is your first contribution or your tenth. The small, easy ones also carry
+[`good first issue`](https://github.com/FarukValjevac/TerLLM/labels/good%20first%20issue).
+
+To take an issue, comment that you take it and start working; you do not need to wait for permission. An issue someone
+has taken in a comment is theirs, so pick one nobody has claimed. If you stop working on it, say so in a comment and it
+becomes free again. Take an issue only when you can finish it soon: open a pull request within 24 hours of your
+comment. Without one, the issue becomes free again.
+
+Want to propose a story or a change to the harness itself? Open an issue with the matching form. Harness ideas are as
+welcome as code: a clearer rule in `AGENTS.md`, a better check in CI, a sharper reviewer prompt.
+
+## Development loop
+
+You need one thing: [uv](https://docs.astral.sh/uv/). It installs Python and every dependency, pinned in `uv.lock`, on
+first use.
+
+```sh
+git clone https://github.com/<you>/TerLLM   # your fork
+cd TerLLM
+uv sync
+uv run ruff check            # lint, same as CI
+uv run ruff format --check   # formatting; `uv run ruff format` fixes it
+uv run pytest                # all tests, offline
+```
+
+These commands start working once the first story has added the Python project. CI runs the same commands on every
+pull request; if a check fails, its log says what to fix.
+
+## Tests
+
+Every pull request includes a test and keeps `uv run pytest` green.
+
+- **No network.** Providers are mocked with `respx` or `httpx.MockTransport`. A test that reaches the network is a bug.
+- **A fixed clock and UTC.** Reset times and cooldowns are tested with an injected clock, never with `sleep`.
+- **Table tests** (`pytest.mark.parametrize`) for every parser of reset times and errors.
+- **No secrets.** Keys never appear in output, errors or fixtures, and tests check that they don't. Test data uses
+  made-up values.
+
+## Working with a coding agent
+
+Most work here is done with a coding agent, and that is the point: you learn how to steer one well. The bar is the same
+as for any pull request: you are responsible for what you submit.
+
+- Point your agent to [AGENTS.md](AGENTS.md): the commands, the layout and the rules it must follow.
+- With Claude Code, run `/story US-NN` to build a story. The implementer agent writes it, and the reviewer agent checks
+  it with fresh context. Paste the reviewer's result into your pull request.
+- With another agent, give it the [agent skills](https://github.com/FarukValjevac/agent-skills) this project is built
+  with, such as [github-story-to-merge](https://github.com/FarukValjevac/agent-skills/tree/main/skills/github-story-to-merge).
+- **Understand your diff.** If a reviewer asks why a line is there, you should be able to answer.
+- **Keep it scoped.** Remove unrelated reformatting and renames before you open the pull request.
+- **Don't lower a check to get green.** If a rule is wrong, propose a change to it in an issue.
+
+Pull requests that are clearly unreviewed output (large unexplained diffs, tests that do not run) will get change
+requests or be closed.
+
+## Pull requests
+
+1. Fork the repository and create a branch from `main`.
+2. Make one change. Small pull requests get reviewed and merged faster.
+3. Use prefixed commit messages and a prefixed pull request title: `feat:`, `fix:`, `test:`, `docs:`, `refactor:`,
+   `ci:`, `chore:`.
+4. Link the issue with `Closes #<number>`.
+5. Fill in the pull request form: what and why, how it was tested.
+
+Pull requests are squash merged. A contributor's pull request merges after green CI and the maintainer's review. Only
+the maintainer tags and releases.
+
+Never expose a secret: no keys, tokens, `.env` contents, local paths or private data in code, tests, docs, commits,
+issues or pasted logs. If you find one, report it privately as [SECURITY.md](SECURITY.md) describes.
+
+## Reporting issues
+
+[Open an issue](https://github.com/FarukValjevac/TerLLM/issues/new/choose) and pick a form:
+
+- **Bug report**: the version, the command, what happened and what you expected. Leave out keys.
+- **Story proposal**: what a user should be able to do, and the acceptance criteria.
+- **Harness improvement**: a rule, check, role or file that would make working here easier.
+- **Question**: anything about the project, the stack or the way we work.

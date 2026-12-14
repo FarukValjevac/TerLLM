@@ -1,0 +1,18 @@
+name: Harness improvement
+description: A rule, check, agent role or file that would make working here easier.
+labels: [harness]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong or felt hard
+      description: What happened, for you or your agent.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: The file to change (AGENTS.md, CI, an agent role, ...) and the change.
+    validations:
+      required: true

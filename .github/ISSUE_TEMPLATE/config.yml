@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How to contribute
+    url: https://github.com/FarukValjevac/TerLLM/blob/main/CONTRIBUTING.md
+    about: How the team works, setup, tests and good first issues.
