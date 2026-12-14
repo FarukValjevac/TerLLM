@@ -3,6 +3,8 @@ from typing import Annotated
 
 import typer
 
+from terllm import keys
+
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 
@@ -20,3 +22,32 @@ def main(
     ] = False,
 ) -> None:
     """A coding agent in your terminal that runs on free LLM tiers."""
+
+
+key_app = typer.Typer(no_args_is_help=True, help="Store or remove API keys in the OS keychain.")
+app.add_typer(key_app, name="key")
+
+
+@key_app.command("set")
+def key_set(provider: str) -> None:
+    """Store a provider's API key in the OS keychain. The key is read with hidden input."""
+    try:
+        keys.check_provider(provider)
+        if provider in keys.PRIVACY_WARNINGS:
+            typer.echo(keys.PRIVACY_WARNINGS[provider], err=True)
+        keys.store_key(provider, typer.prompt(f"{provider} API key", hide_input=True))
+    except keys.KeysError as error:
+        typer.echo(error, err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"Stored the {provider} key in the OS keychain.")
+
+
+@key_app.command("remove")
+def key_remove(provider: str) -> None:
+    """Remove a provider's API key from the OS keychain."""
+    try:
+        keys.delete_key(provider)
+    except keys.KeysError as error:
+        typer.echo(error, err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"Removed the {provider} key from the OS keychain.")
