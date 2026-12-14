@@ -97,7 +97,7 @@ requests or be closed.
 5. Fill in the pull request form: what and why, how it was tested.
 
 Pull requests are squash merged. A contributor's pull request merges after green CI and the maintainer's review. Only
-the maintainer tags and releases.
+the maintainer releases: see [Releases](#releases).
 
 Never expose a secret: no keys, tokens, `.env` contents, local paths or private data in code, tests, docs, commits,
 issues or pasted logs. If you find one, report it privately as [SECURITY.md](SECURITY.md) describes.
