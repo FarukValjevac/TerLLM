@@ -4,13 +4,14 @@ name: PR guardrail
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
+  workflow_dispatch: # started on the release pull request by release-please.yml; the job then skips
 
 permissions: {}
 
 jobs:
   title-and-issue:
     # Bot pull requests (release-please, Dependabot) close no issue, so they skip this check.
-    if: github.event.pull_request.user.type != 'Bot'
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     steps:
       - name: Title has a commit prefix, body closes an issue
