@@ -1,0 +1,33 @@
+[project]
+name = "terllm"
+version = "0.0.0"
+description = "A coding agent in your terminal that runs on free LLM tiers, and switches models when one runs out."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Faruk Valjevac" }]
+requires-python = ">=3.13"
+dependencies = ["typer>=0.20"]
+
+[project.scripts]
+terllm = "terllm.cli:app"
+
+[project.urls]
+Repository = "https://github.com/FarukValjevac/TerLLM"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff>=0.14"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
