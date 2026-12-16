@@ -1,0 +1,230 @@
+"""`FreeTierFailover`: the middleware that picks a free model for every model call and moves on when one fails.
+
+The agent is built with any chat model; this middleware replaces it on every call with the first model in priority
+order that can take the request:
+
+- A model cooling down (in the shared `State`) is skipped. Because every call starts again at the top of the list,
+  the strongest model is used again as soon as its cooldown expires.
+- A model the catalogue says is too small for the request, or has no tool use while the request has tools, is skipped
+  before anything is sent and gets no cooldown. The request size is `count_tokens_approximately` over the system
+  message, the messages and the tools: an estimate, not the provider's own count. A model the catalogue does not
+  know, or a field it does not give, is not skipped.
+- A model whose provider refused the key or the account, or has no key, is skipped for the rest of this run: its
+  other models share that key. It gets no cooldown.
+
+On a failure the call is classified by `limits.classify_failure` and the next model is tried. A failure with a
+cooldown time (rate limited, model gone, transient) is recorded in the state; nothing is predicted, a model only
+cools down after it failed. A request at fault skips that model for this request only.
+
+What counts as a failure: `openai.APIStatusError` (its status, headers and full JSON body), `openai.APITimeoutError`
+and `openai.APIConnectionError` (status `TIMEOUT`), a `ValueError` whose argument is an error object (OpenRouter's
+error at the top of an HTTP 200), and an answer whose `finish_reason` is `"error"` (OpenRouter's error on a choice).
+Any other exception is a bug and propagates.
+
+Every attempt is counted with `State.record_request`. The state is only an optimisation: when it cannot be written
+(`OSError`), the user is told once and the run goes on without it.
+
+Each switch sends one notice to `notify`: the model, why it is not used, until when (marked when estimated) and the
+model used instead. A model skipped without being tried (cooling down, too small) is announced once per run, and
+going back to a stronger model is announced too. When no model is left, `NoModelAvailable` says when the earliest
+cooldown ends, which provider refused its key and why the other models do not fit the request.
+
+One instance serves one run: it keeps the providers that refused their key and the notices already sent. It opens no
+HTTP client and no file itself; it gets the models, the state, the catalogue and the clock. Only the sync
+`wrap_model_call` exists, because the CLI calls `invoke` (no streaming in v1).
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
+
+import openai
+from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.messages.utils import count_tokens_approximately
+
+from terllm.catalog import Catalog
+from terllm.config import ModelId
+from terllm.keys import KeysError, redact
+from terllm.limits import TIMEOUT, Failure, FailureKind, classify_failure
+from terllm.state import State
+
+
+class NoModelAvailable(Exception):
+    """No model in the list can take the request; the message says when one will, or what to fix."""
+
+
+def _when(until: datetime, is_estimate: bool, now: datetime) -> str:
+    time = f"{until:%H:%M:%S} UTC" if until.date() == now.date() else f"{until:%Y-%m-%d %H:%M:%S} UTC"
+    return f"about {time} (estimated)" if is_estimate else time
+
+
+def _cooling(kind: FailureKind, until: datetime, is_estimate: bool, now: datetime) -> str:
+    return f"{kind} until {_when(until, is_estimate, now)}"
+
+
+def _failure_input(error: Exception) -> tuple[int, Mapping[str, str], object] | None:
+    """`classify_failure`'s status, headers and body for an exception, or None when it is not a model failure."""
+    if isinstance(error, openai.APIStatusError):
+        try:
+            body = error.response.json()
+        except ValueError:
+            body = None
+        return error.status_code, error.response.headers, body
+    if isinstance(error, openai.APIConnectionError):
+        return TIMEOUT, {}, None
+    if type(error) is ValueError and len(error.args) == 1 and isinstance(error.args[0], dict):
+        return 200, {}, {"error": error.args[0]}
+    return None
+
+
+def _error_answer(response: ModelResponse) -> AIMessage | None:
+    for message in response.result:
+        if isinstance(message, AIMessage) and message.response_metadata.get("finish_reason") == "error":
+            return message
+    return None
+
+
+class FreeTierFailover(AgentMiddleware):
+    """Failover between free-tier models with cooldowns, reset times and switch-back (see the module docstring).
+
+    `models` is the priority order, strongest first. `chat_model` builds the chat model of one of them (it may raise
+    `KeysError` when its provider has no key); each is built once, when first needed. `clock` returns the current
+    timezone-aware time. `notify` receives one line per switch.
+    """
+
+    def __init__(
+        self,
+        models: Sequence[ModelId],
+        chat_model: Callable[[ModelId], BaseChatModel],
+        state: State,
+        catalog: Catalog,
+        clock: Callable[[], datetime],
+        notify: Callable[[str], None],
+    ) -> None:
+        super().__init__()
+        self.models = list(models)
+        self._chat_model = chat_model
+        self._state = state
+        self._catalog = catalog
+        self._clock = clock
+        self._notify = notify
+        self._built: dict[ModelId, BaseChatModel] = {}
+        self._refused: dict[str, str] = {}
+        self._noticed: set[str] = set()
+        self._last_used: ModelId | None = None
+        self._state_broken = False
+
+    def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]) -> ModelResponse:
+        size = count_tokens_approximately(
+            [*([request.system_message] if request.system_message else []), *request.messages], tools=request.tools
+        )
+        skipped: dict[ModelId, str] = {}
+        failed: ModelId | None = None
+        while (model := self._next(request, size, skipped, failed)) is not None:
+            failed = model
+            try:
+                chat_model = self._build(model)
+            except KeysError as error:
+                skipped[model] = self._refused[model.provider] = str(error)
+                continue
+            self._record(lambda: self._state.record_request(model, self._clock()))
+            try:
+                response = handler(request.override(model=chat_model))
+            except Exception as error:
+                failure_input = _failure_input(error)
+                if failure_input is None:
+                    raise
+                status, headers, body = failure_input
+                failure = classify_failure(status, headers, body, model.provider, self._clock())
+            else:
+                if (answer := _error_answer(response)) is None:
+                    self._last_used = model
+                    return response
+                headers = answer.response_metadata.get("headers", {})
+                body = {"choices": [{"finish_reason": "error"}]}
+                failure = classify_failure(200, headers, body, model.provider, self._clock())
+            skipped[model] = self._fail(model, failure)
+        raise NoModelAvailable(redact(self._nothing_left(skipped)))
+
+    def _next(
+        self, request: ModelRequest, size: int, skipped: dict[ModelId, str], failed: ModelId | None
+    ) -> ModelId | None:
+        """The first model that can take the request; sends the notice of the switch to it.
+
+        `failed` is the model tried last in this call, `skipped` holds why each model tried or skipped in this call
+        was not used.
+        """
+        now = self._clock()
+        notices = [f"{failed}: {skipped[failed]}"] if failed else []
+        for model in self.models:
+            if model in skipped or model.provider in self._refused:
+                continue
+            if cooldown := self._state.cooldown(model, now):
+                self._once(notices, f"{model}: {_cooling(cooldown.kind, cooldown.until, cooldown.is_estimate, now)}")
+                continue
+            if reason := self._unfit(model, size, bool(request.tools)):
+                skipped[model] = reason
+                self._once(notices, f"{model}: {reason}, skipped for this request")
+                continue
+            if notices:
+                self._notify(redact(f"{'; '.join(notices)}. Using {model}."))
+            elif self._last_used and self.models.index(model) < self.models.index(self._last_used):
+                self._notify(f"{model} is available again: switching back from {self._last_used}.")
+            return model
+        if notices:
+            self._notify(redact(f"{'; '.join(notices)}. No other model is available."))
+        return None
+
+    def _once(self, notices: list[str], notice: str) -> None:
+        """Add a notice about a model that was not even tried, unless this run already sent it."""
+        if notice not in self._noticed:
+            self._noticed.add(notice)
+            notices.append(notice)
+
+    def _unfit(self, model: ModelId, size: int, has_tools: bool) -> str | None:
+        info = self._catalog.lookup(model)
+        if info is None:
+            return None
+        if info.context is not None and size > info.context:
+            return f"the request is larger than its context ({info.context} tokens, estimated)"
+        if has_tools and info.tool_call is False:
+            return "it does not support tool use"
+        return None
+
+    def _build(self, model: ModelId) -> BaseChatModel:
+        if model not in self._built:
+            self._built[model] = self._chat_model(model)
+        return self._built[model]
+
+    def _fail(self, model: ModelId, failure: Failure) -> str:
+        """Keep the failure's effect and return why the model is not used."""
+        if failure.kind is FailureKind.KEY_OR_ACCOUNT:
+            self._refused[model.provider] = failure.message
+            return f"{failure.message}; not using {model.provider} for the rest of this run"
+        if failure.cooldown_until is None:
+            return failure.message
+        self._record(lambda: self._state.record_failure(model, failure, self._clock()))
+        reason = _cooling(failure.kind, failure.cooldown_until, failure.is_estimate, self._clock())
+        self._noticed.add(f"{model}: {reason}")
+        return reason
+
+    def _record(self, write: Callable[[], object]) -> None:
+        try:
+            write()
+        except OSError as error:
+            if not self._state_broken:
+                self._state_broken = True
+                self._notify(f"Could not write the state file ({error.strerror}): cooldowns are not kept.")
+
+    def _nothing_left(self, skipped: dict[ModelId, str]) -> str:
+        now = self._clock()
+        cooldowns = {m: (c.until, c.is_estimate) for m in self.models if (c := self._state.cooldown(m, now))}
+        reasons = []
+        if cooldowns:
+            reasons.append(f"the first cooldown ends at {_when(*min(cooldowns.values()), now)}")
+        reasons.extend(f"{provider}: {reason}" for provider, reason in self._refused.items())
+        reasons.extend(
+            f"{m}: {reason}" for m, reason in skipped.items() if m not in cooldowns and m.provider not in self._refused
+        )
+        return f"No model is available: {'; '.join(reasons)}."
