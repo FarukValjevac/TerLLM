@@ -58,7 +58,7 @@ The files that make this work are short enough to copy into your own projects:
 
 ## Status
 
-Early: keys, config, failover and `terllm ask` work; the agent has no tools yet, so it cannot read your code. This
+Early: keys, config, failover, `terllm ask`, `terllm status` and `terllm models` work; the agent has no tools yet, so it cannot read your code. This
 README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
 are [issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22).
 
@@ -77,13 +77,20 @@ The answer goes to stdout and notices about models switching go to stderr, so `a
 starts at midnight Pacific, OpenRouter's at midnight UTC). It reads only your config and the state file: no network,
 no key, no writes. `terllm status --json` prints the same data as a JSON list, with times in ISO 8601 UTC.
 
+`terllm models` lists, for each provider with a key, the models it gives you (OpenRouter: only `:free` ones), with
+their context size and tool support from the models.dev catalogue (`?` when it does not know). Gemini's list also
+holds models that cannot chat, such as embeddings; their tool support shows `no` or `?`. A provider without a key is
+listed as `no key`; one that fails is reported on stderr and the others still list. Offline, the catalogue comes from
+its cache and stderr says from when. `terllm models --json` prints the same data as JSON. It exits with 0 when at
+least one provider listed its models, 1 otherwise.
+
 ## What it will do
 
 | Command | What it does | Version |
 | --- | --- | --- |
 | `terllm ask "<question>"` | The agent reads and searches the current folder and answers, failing over between models as limits are hit. Answers and fails over now; reading the folder comes with US-06. | v1 |
 | `terllm status` | Each model, whether it is limited and until when, and today's usage. Works now. | v1 |
-| `terllm models` | The free models your keys give you access to. | v1 |
+| `terllm models` | The free models your keys give you access to. Works now. | v1 |
 | `terllm agent` | An interactive session where the agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |
 | `terllm key set <provider>` / `terllm key remove <provider>` | Store or remove a Gemini or OpenRouter key in the OS keychain; `GEMINI_API_KEY` and `OPENROUTER_API_KEY` work too. Works now. | v1 |
 
