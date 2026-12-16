@@ -1,15 +1,14 @@
 import io
 import json
 from datetime import UTC, datetime, timedelta
-from itertools import chain
-from typing import Any
+from itertools import repeat
 
 import httpx2
 import openai
 import platformdirs
 import pytest
-from langchain_core.language_models import GenericFakeChatModel
-from langchain_core.messages import SystemMessage
+from conftest import FakeChatModel
+from langchain_core.messages import AIMessage, SystemMessage, ToolCall
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.data_structures import Size
@@ -17,7 +16,6 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from prompt_toolkit.output.plain_text import PlainTextOutput
 from prompt_toolkit.output.vt100 import Vt100_Output
-from pydantic import Field
 from typer.testing import CliRunner
 
 from terllm import agent, cli
@@ -32,20 +30,6 @@ GEMINI = ModelId("gemini", "gemini-x")
 OPENROUTER = ModelId("openrouter", "vendor/model:free")
 CTRL_C = "\x03"
 CTRL_D = "\x04"
-
-
-class Recording(GenericFakeChatModel):
-    """A fake chat model that keeps the messages of every call and raises the exceptions among its replies."""
-
-    calls: list[Any] = Field(default_factory=list)
-
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-        self.calls.append(messages)
-        reply = next(self.messages)
-        if isinstance(reply, BaseException):
-            raise reply
-        self.messages = chain([reply], self.messages)
-        return super()._generate(messages, stop, run_manager, **kwargs)
 
 
 def rate_limited() -> openai.RateLimitError:
@@ -65,17 +49,20 @@ class Chat:
     """
 
     def __init__(self, tmp_path, replies, models=(GEMINI,)):
-        self.models = {model: Recording(messages=iter(replies.get(model, []))) for model in models}
+        self.models = {model: FakeChatModel(messages=iter(replies.get(model, []))) for model in models}
         self.no_key = set()
         self.now = NOW
         self.builds = 0
         self.out = io.StringIO()
+        self.root = tmp_path
         self.state = State(tmp_path / "state.json")
         self.session = Session(list(models), self._build, PlainTextOutput(self.out))
 
     def _build(self, models, **kwargs):
         self.builds += 1
-        return agent.build_agent(models, self._chat_model, self.state, Catalog({}), lambda: self.now, **kwargs)
+        return agent.build_agent(
+            models, self._chat_model, self.state, Catalog({}), lambda: self.now, root=self.root, **kwargs
+        )
 
     def _chat_model(self, model):
         if model.provider in self.no_key:
@@ -199,7 +186,7 @@ def terminal(tmp_path, monkeypatch, serve):
     monkeypatch.setattr(cli, "_is_terminal", lambda: True)
     server = serve(httpx2.Response(404))
     monkeypatch.setattr(cli, "http_client", lambda: server.client)
-    monkeypatch.setattr(cli, "chat_model", lambda model, client: GenericFakeChatModel(messages=iter(["Hello."])))
+    monkeypatch.setattr(cli, "chat_model", lambda model, client: FakeChatModel(messages=iter(["Hello."])))
 
     def run(text):
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
@@ -224,6 +211,22 @@ def test_terllm_with_an_invalid_config_exits_1_before_the_session(terminal, tmp_
 
     assert result.exit_code == 1
     assert "is not valid JSON" in result.stderr
+
+
+def test_a_call_limit_is_a_dimmed_notice_and_the_session_goes_on(tmp_path):
+    loop = AIMessage("", tool_calls=[ToolCall(name="glob_search", args={"pattern": "*"}, id="call")])
+    chat = Chat(tmp_path, {GEMINI: repeat(loop)})
+    out = io.StringIO()
+    chat.session = Session([GEMINI], chat._build, Vt100_Output(out, lambda: Size(24, 80), term="xterm"))
+
+    chat.type(f"Loop.\r{CTRL_D}")
+    chat.models[GEMINI].messages = iter(["Fine."])
+    chat.type(f"How are you?\r{CTRL_D}")
+
+    stopped = f"Stopped: the agent used its {agent.MODEL_CALL_LIMIT} model calls for one question without an answer."
+    assert f"\x1b[0;90m{stopped}" in out.getvalue()
+    assert "Fine." in out.getvalue()
+    assert conversation(chat.models[GEMINI].calls[-1]) == [("HumanMessage", "How are you?")]
 
 
 def test_notices_are_dimmed_on_a_terminal(tmp_path):

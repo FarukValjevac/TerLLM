@@ -58,22 +58,31 @@ The files that make this work are short enough to copy into your own projects:
 
 ## Status
 
-Early: keys, config, failover, `terllm ask`, `terllm status`, `terllm models` and the session (`terllm`) work; the agent has no tools yet, so
-it cannot read your code. This README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
+Early: keys, config, failover, `terllm ask`, `terllm status`, `terllm models` and the session (`terllm`) work, and the
+agent reads and searches your code. This README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
 are [issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22).
 
 ```sh
 terllm key set openrouter                     # or export OPENROUTER_API_KEY / GEMINI_API_KEY
-terllm ask "What does a Python walrus operator do?" > answer.txt
+cd my-project
+terllm ask "What does this project do?" > answer.txt
 terllm ask < question.txt                     # without an argument, or with -, the question comes from stdin
 ```
 
-The answer goes to stdout and notices about models switching go to stderr, so `answer.txt` holds only the answer.
-`ask` exits with 0 when it answered, 1 when no key is set or the config is invalid, 2 when the question is empty and
-3 when no model is available right now (the message says until when).
+The agent reads files and searches them by name and by text, only inside the folder it was started in. It cannot
+change files or run commands. Each tool call shows one line on stderr, such as `read_file src/app.py`, with no file
+contents. The answer goes to stdout, and the tool lines and notices about models switching go to stderr, so
+`answer.txt` holds only the answer. `ask` exits with 0 when it answered, 1 when no key is set or the config is invalid,
+2 when the question is empty, 3 when no model is available right now (the message says until when) and 4 when it
+stopped at a call limit.
+
+Call limits stop an agent that loops: one question gets at most 15 model calls (a failover to the next model within
+one call does not count) and 30 tool calls. At a limit the agent stops without an answer and says which limit it
+reached: `ask` on stderr with exit code 4, the session as a dimmed notice, after which it goes on as if the question
+had not been asked. Ask something narrower to stay under them.
 
 `terllm` on its own starts a session: type a question, get the answer, and ask a follow-up; the session remembers
-the conversation until you leave it. Notices about models switching show dimmed on lines of their own. Ctrl-C cancels
+the conversation until you leave it. Tool lines and notices about models switching show dimmed on lines of their own. Ctrl-C cancels
 the answer being written and returns to the prompt, as if the question had not been asked; Ctrl-D or `/exit` leaves.
 Without a terminal (stdin piped or redirected), `terllm` prints its help.
 
@@ -94,7 +103,7 @@ least one provider listed its models, 1 otherwise.
 
 | Command | What it does | Version |
 | --- | --- | --- |
-| `terllm ask "<question>"` | The agent reads and searches the current folder and answers, failing over between models as limits are hit. Answers and fails over now; reading the folder comes with US-06. | v1 |
+| `terllm ask "<question>"` | The agent reads and searches the current folder and answers, failing over between models as limits are hit. Works now. | v1 |
 | `terllm status` | Each model, whether it is limited and until when, and today's usage. Works now. | v1 |
 | `terllm models` | The models your keys give you access to: OpenRouter's `:free` ones and every model your Gemini key sees. Works now. | v1 |
 | `terllm` | An interactive session that remembers the conversation; `/model` picks or pins a model, `/status`, `/models`, `/clear`, `/help` and `/exit` do what they say. The session and `/exit` work now. | v1 |
@@ -120,8 +129,11 @@ How failover works:
   anything is sent.
 - Keys live in your OS keychain or in environment variables, never in a config file or a log.
 
-> **Privacy:** some free tiers, including Gemini's, may use your prompts to train models. TerLLM sends source code,
-> so check each provider's terms before you add its key.
+> **Privacy:** some free tiers, including Gemini's, may use your prompts to train models. `ask` and the session send
+> the provider the contents of every file the agent reads in your folder, so check each provider's terms before you
+> add its key. Files whose names look secret (`.env`, `*.pem`, `*.key`, SSH keys, `.netrc`, `.npmrc`, `.pypirc`,
+> `credentials*`, `.git/config` and the like) are never read or listed; a secret in any other file is sent like the
+> rest of the code.
 
 ## Stack
 

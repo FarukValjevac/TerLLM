@@ -1,12 +1,16 @@
 import os
 import socket
 import time
+from itertools import chain
+from typing import Any
 
 import httpx2
 import keyring
 import pytest
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
+from langchain_core.language_models import GenericFakeChatModel
+from pydantic import Field
 
 os.environ["TZ"] = "UTC"
 time.tzset()
@@ -22,6 +26,27 @@ def block_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect_ex", _no_network)
     monkeypatch.setattr(socket, "create_connection", _no_network)
     monkeypatch.setattr(socket, "getaddrinfo", _no_network)
+
+
+class FakeChatModel(GenericFakeChatModel):
+    """The one fake chat model of the tests: it answers from `messages` in turn and raises the exceptions among them.
+
+    It keeps the messages of every call in `calls`. Binding tools returns the model itself: its replies are scripted,
+    so tools do not change them.
+    """
+
+    calls: list[Any] = Field(default_factory=list)
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.calls.append(messages)
+        reply = next(self.messages)
+        if isinstance(reply, BaseException):
+            raise reply
+        self.messages = chain([reply], self.messages)
+        return super()._generate(messages, stop, run_manager, **kwargs)
+
+    def bind_tools(self, tools, **kwargs):
+        return self
 
 
 class InMemoryKeyring(KeyringBackend):

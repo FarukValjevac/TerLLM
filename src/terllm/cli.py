@@ -4,6 +4,7 @@ import traceback
 from datetime import UTC, datetime, tzinfo
 from functools import partial
 from importlib.metadata import version
+from pathlib import Path
 from typing import Annotated
 
 import httpx2
@@ -71,6 +72,7 @@ def main(
             state=State(),
             catalog=load_catalog(client, _clock()),
             clock=_clock,
+            root=Path.cwd(),
         )
         Session(models, build, create_output()).run(PromptSession())
 
@@ -95,9 +97,11 @@ def _table(rows: list[tuple[str, ...]]) -> str:
 def ask(
     prompt: Annotated[str | None, typer.Argument(help="The question; read from stdin when missing or '-'.")] = None,
 ) -> None:
-    """Ask the agent a question. The answer goes to stdout, notices about models to stderr.
+    """Ask the agent about the current folder, which it reads and searches. The answer goes to stdout; notices about
+    models and one line per tool call go to stderr.
 
-    Exit codes: 0 answered, 1 no key or an invalid config, 2 no question, 3 no model available right now.
+    Exit codes: 0 answered, 1 no key or an invalid config, 2 no question, 3 no model available right now, 4 stopped
+    at a call limit.
     """
     if prompt is None or prompt == "-":
         prompt = typer.get_text_stream("stdin").read()
@@ -114,6 +118,7 @@ def ask(
                 load_catalog(client, _clock()),
                 _clock,
                 _notify,
+                Path.cwd(),
             )
     except (ConfigError, keys.KeysError) as error:
         typer.echo(error, err=True)
@@ -121,6 +126,9 @@ def ask(
     except NoModelAvailable as error:
         typer.echo(error, err=True)
         raise typer.Exit(3) from None
+    except agent.CallLimitReached as error:
+        typer.echo(error, err=True)
+        raise typer.Exit(4) from None
     typer.echo(answer)
 
 

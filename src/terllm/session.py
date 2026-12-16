@@ -22,7 +22,7 @@ from prompt_toolkit import PromptSession, print_formatted_text
 from prompt_toolkit.formatted_text import FormattedText
 from prompt_toolkit.output import Output
 
-from terllm.agent import answer
+from terllm.agent import CallLimitReached, answer
 from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.middleware import NoModelAvailable
@@ -76,6 +76,8 @@ class Session:
             self._notice("Cancelled.")
         except (KeysError, NoModelAvailable) as error:
             self._print(str(error))
+        except CallLimitReached as error:
+            self._notice(str(error))
         else:
             self._print(reply)
 

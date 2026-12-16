@@ -1,7 +1,21 @@
-"""The agent: `create_agent` with TerLLM's instructions and `FreeTierFailover` on every model call.
+"""The agent: `create_agent` with TerLLM's instructions, the folder tools, call limits and `FreeTierFailover`.
 
-The agent has no tools yet. `create_agent` needs a model of its own, but the middleware replaces it on every call; the
-first model whose provider has a key serves, and finding none means no key is set at all.
+`create_agent` needs a model of its own, but the failover replaces it on every call; the first model whose provider
+has a key serves, and finding none means no key is set at all.
+
+The middleware, outermost first:
+
+- `ModelCallLimitMiddleware` stops a run after `MODEL_CALL_LIMIT` model calls. It counts the agent's steps, not the
+  requests: the failover's attempts at other models within one step are one call.
+- `ToolCallLimitMiddleware` stops a run when its tool calls would pass `TOOL_CALL_LIMIT` (parallel calls count one
+  each), before any of them runs.
+- `FreeTierFailover` wraps every model call.
+- `ToolCallLines` sends one line per tool call to `notify`, the same `notify` as the failover's notices, so both
+  arrive in the order they happen.
+
+Both limits count per run, that is per question, and raise at the limit (`exit_behavior="error"`); `answer` turns
+that into `CallLimitReached`, whose message says which limit was reached. A run stopped there leaves nothing to keep:
+the session goes back to the turn before, as for any turn that did not finish.
 
 `build_agent` is the one way to build it: `ask` builds one per question, the session one per session (and again when
 its models change), with a checkpointer that keeps the conversation.
@@ -9,8 +23,12 @@ its models change), with a checkpointer that keeps the conversation.
 
 from collections.abc import Callable, Sequence
 from datetime import datetime
+from pathlib import Path
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
+from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
@@ -20,17 +38,31 @@ from langgraph.graph.state import CompiledStateGraph
 from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
-from terllm.middleware import FreeTierFailover
+from terllm.middleware import FreeTierFailover, ToolCallLines
 from terllm.state import State
+from terllm.tools import folder_tools
 
-SYSTEM_PROMPT = """You are TerLLM, a coding assistant in the user's terminal.
+MODEL_CALL_LIMIT = 15
+TOOL_CALL_LIMIT = 30
 
-Your goal is to answer the user's question, about their code or in general, correctly and concisely.
+SYSTEM_PROMPT = """You are TerLLM, a coding assistant in the user's terminal. You were started in the folder of the \
+user's project, and your tools read and search the files in it.
+
+Your goal is to answer the user's question about the code in this folder correctly and concisely. Questions in \
+general are welcome too.
 
 Rules:
-- Say so plainly when you are unsure or do not know; never invent APIs, files or facts.
-- Prefer a short, direct answer; add code only when it helps.
+- Read the files before you claim anything about them; never guess what a file says.
+- Name files by their path in the folder.
+- Read only what the question needs: every step costs a request on a free tier.
+- You can read and search, but not change files or run commands.
+- Say so plainly when you are unsure or could not find something; never invent APIs, files or facts.
+- Prefer a short, direct answer; quote code only when it helps.
 - Write plain text or Markdown that reads well in a terminal."""
+
+
+class CallLimitReached(Exception):
+    """The agent stopped at a call limit before it answered; the message says which one."""
 
 
 def build_agent(
@@ -40,17 +72,25 @@ def build_agent(
     catalog: Catalog,
     clock: Callable[[], datetime],
     notify: Callable[[str], None],
+    root: Path,
     checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
-    """The agent over `models` in priority order, with its own `FreeTierFailover` for as long as it lives.
+    """The agent over `models` in priority order, working in the folder `root`, with its own `FreeTierFailover` for
+    as long as it lives.
 
     With a `checkpointer`, the agent keeps each thread's conversation in it. Raises `KeysError` when no provider in
     `models` has a key.
     """
     return create_agent(
         model=_first_with_key(models, chat_model),
+        tools=folder_tools(root),
         system_prompt=SYSTEM_PROMPT,
-        middleware=[FreeTierFailover(models, chat_model, state, catalog, clock, notify)],
+        middleware=[
+            ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),
+            ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="error"),
+            FreeTierFailover(models, chat_model, state, catalog, clock, notify),
+            ToolCallLines(notify),
+        ],
         checkpointer=checkpointer,
     )
 
@@ -58,9 +98,20 @@ def build_agent(
 def answer(agent: CompiledStateGraph, prompt: str, config: RunnableConfig | None = None) -> str:
     """Run `agent` on one prompt and return the text of its answer.
 
-    Raises `NoModelAvailable` when no model can answer.
+    Raises `NoModelAvailable` when no model can answer and `CallLimitReached` when the agent stops at a call limit.
     """
-    messages = agent.invoke({"messages": [HumanMessage(prompt)]}, config)["messages"]
+    try:
+        messages = agent.invoke({"messages": [HumanMessage(prompt)]}, config)["messages"]
+    except ModelCallLimitExceededError as error:
+        raise CallLimitReached(
+            f"Stopped: the agent used its {error.run_limit} model calls for one question without an answer. "
+            "Ask something narrower."
+        ) from None
+    except ToolCallLimitExceededError as error:
+        raise CallLimitReached(
+            f"Stopped: the agent reached its limit of {error.run_limit} tool calls for one question. "
+            "Ask something narrower."
+        ) from None
     return next(message for message in reversed(messages) if isinstance(message, AIMessage)).text
 
 
@@ -72,12 +123,14 @@ def ask(
     catalog: Catalog,
     clock: Callable[[], datetime],
     notify: Callable[[str], None],
+    root: Path,
 ) -> str:
-    """Answer one prompt with an agent of its own, which remembers nothing afterwards.
+    """Answer one prompt about the folder `root` with an agent of its own, which remembers nothing afterwards.
 
-    Raises `KeysError` when no provider in `models` has a key and `NoModelAvailable` when no model can answer.
+    Raises `KeysError` when no provider in `models` has a key, `NoModelAvailable` when no model can answer and
+    `CallLimitReached` when the agent stops at a call limit.
     """
-    return answer(build_agent(models, chat_model, state, catalog, clock, notify), prompt)
+    return answer(build_agent(models, chat_model, state, catalog, clock, notify, root), prompt)
 
 
 def _first_with_key(models: Sequence[ModelId], chat_model: Callable[[ModelId], BaseChatModel]) -> BaseChatModel:
