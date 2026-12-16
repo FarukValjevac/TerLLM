@@ -95,8 +95,8 @@ How failover works:
 
 Python 3.13 with [uv](https://docs.astral.sh/uv/). LangChain's `create_agent` and middleware, with `ChatOpenAI` for
 both providers (they speak the OpenAI API); LangGraph for approvals in v2. `typer`, `keyring` and `filelock` for the
-command line, keys and state. `pytest` with fake chat models and `respx`, so no test calls a model or the network.
-`ruff` for lint and format.
+command line, keys and state. `httpx2` for HTTP. `pytest` with fake chat models and `httpx2.MockTransport`,
+so no test calls a model or the network. `ruff` for lint and format.
 
 ## Contributing
 

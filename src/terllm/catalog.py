@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
+import httpx2
 import platformdirs
 
 from terllm.config import ModelId
@@ -75,7 +75,7 @@ def _read_cache(path: Path) -> tuple[datetime, dict] | None:
     return fetched_at, data
 
 
-def load_catalog(client: httpx.Client, now: datetime, path: Path | None = None) -> Catalog:
+def load_catalog(client: httpx2.Client, now: datetime, path: Path | None = None) -> Catalog:
     """The catalogue, from the cache when it was fetched on today's UTC date, otherwise from models.dev.
 
     `now` must be timezone-aware (the injected clock gives UTC).
@@ -88,7 +88,7 @@ def load_catalog(client: httpx.Client, now: datetime, path: Path | None = None) 
         response = client.get(URL)
         response.raise_for_status()
         data = response.json()
-    except (httpx.HTTPError, ValueError):
+    except (httpx2.HTTPError, ValueError):
         data = None
     if not isinstance(data, dict):
         return Catalog(cached[1] if cached else {})

@@ -73,8 +73,8 @@ product being built together.
 - **Privacy is visible.** Adding a Gemini key prints a warning that the free tier may use prompts for training.
 - **Agent instructions state a goal and rules, never a step-by-step script.** If steps must happen in a fixed order,
   they are code.
-- **Tests never call a model or the network.** Agents run on fake chat models (`GenericFakeChatModel`), HTTP is
-  mocked with `respx`, the clock is injected, and tests run in UTC.
+- **Tests never call a model or the network.** Agents run on fake chat models (`GenericFakeChatModel`), HTTP clients
+  and the clock are injected, HTTP is answered by `httpx2.MockTransport`, and tests run in UTC.
 - **Releases follow pq-readiness.** release-please keeps one release pull request; publishing its draft release puts
   the version on PyPI (trusted publishing, no token) and updates `Formula/terllm.rb` in the existing
   [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap). macOS and Linux only. Only the maintainer merges the

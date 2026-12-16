@@ -2,6 +2,7 @@ import os
 import socket
 import time
 
+import httpx2
 import keyring
 import pytest
 from keyring.backend import KeyringBackend
@@ -49,3 +50,36 @@ def memory_keyring(monkeypatch):
     backend = InMemoryKeyring()
     keyring.set_keyring(backend)
     return backend
+
+
+class MockServer:
+    """An `httpx2.Client` that records each request and answers from `replies` in turn, repeating the last one.
+
+    A reply is an `httpx2.Response` or an exception to raise.
+    """
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.requests = []
+        self.client = httpx2.Client(transport=httpx2.MockTransport(self._handle))
+
+    def _handle(self, request):
+        self.requests.append(request)
+        reply = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+@pytest.fixture
+def serve():
+    """Start a `MockServer`; HTTP clients are injected, so tests pass it `server.client`."""
+    servers = []
+
+    def start(*replies):
+        servers.append(MockServer(*replies))
+        return servers[-1]
+
+    yield start
+    for server in servers:
+        server.client.close()
