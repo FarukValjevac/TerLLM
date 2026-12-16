@@ -22,9 +22,9 @@ so and the turn goes on: Ctrl-C while the agent works cancels it. A cancelled tu
 the changes already made to files stay.
 
 Answers and command output are printed when they are finished; notices are printed dimmed as they come, on lines of
-their own. Each answer is followed by a dimmed line naming the model that gave it, and the bottom toolbar shows the
-model in use: the pinned one, or `auto` and the model that answered last. Both come from `FreeTierFailover`, which
-reports the model of each call that succeeded.
+their own, redacted and escaped as the changes are (`keys.shown`). Each answer is followed by a dimmed line naming
+the model that gave it, and the bottom toolbar shows the model in use: the pinned one, or `auto` and the model that
+answered last. Both come from `FreeTierFailover`, which reports the model of each call that succeeded.
 """
 
 from collections.abc import Callable, Iterable, Sequence
@@ -46,7 +46,7 @@ from prompt_toolkit.output import Output
 from terllm import report
 from terllm.agent import CallLimitReached, answer
 from terllm.config import ModelId
-from terllm.keys import KeysError, redact
+from terllm.keys import KeysError, shown
 from terllm.middleware import NoModelAvailable
 from terllm.state import ModelStatus
 
@@ -229,17 +229,17 @@ class Session:
             name, args = action["name"], {key: str(value) for key, value in action["args"].items()}
             hidden, full = "", []
             if name == "edit_file":
-                self._print(f"Edit {_shown(args.get('path', ''))}:")
+                self._print(f"Edit {shown(args.get('path', ''))}:")
                 old, new = _lines(args.get("old", "")), _lines(args.get("new", ""))
                 diff = [
-                    f"  {_shown(line)}" for line in list(unified_diff(old, new, lineterm=""))[2:] if line[:2] != "@@"
+                    f"  {shown(line)}" for line in list(unified_diff(old, new, lineterm=""))[2:] if line[:2] != "@@"
                 ]
                 hidden = self._show_cut(diff)
                 full = diff if hidden else []
             else:
-                self._print(f"Run in {_shown(str(self._root))}:")
+                self._print(f"Run in {shown(str(self._root))}:")
                 for line in _lines(args.get("command", "")):
-                    self._print(f"  {_shown(line)}")
+                    self._print(f"  {shown(line)}")
             if hidden:
                 reply = self._ask(prompt, f"{QUESTIONS[name]} ({hidden}; a shows all) [y/N/a] ")
             else:
@@ -283,7 +283,7 @@ class Session:
         print_formatted_text(text, output=self._output)
 
     def _notice(self, line: str) -> None:
-        print_formatted_text(FormattedText([("ansibrightblack", line)]), output=self._output)
+        print_formatted_text(FormattedText([("ansibrightblack", shown(line))]), output=self._output)
 
 
 class _Completer(Completer):
@@ -299,12 +299,6 @@ class _Completer(Completer):
             yield from self._ids.get_completions(Document(text.removeprefix("/model ").lstrip()), complete_event)
         elif " " not in text:
             yield from self._commands.get_completions(document, complete_event)
-
-
-def _shown(text: str) -> str:
-    """`text` redacted, with every character that is not printable escaped (`\\x1b`, `\\r`, `\\n`), so it cannot move
-    the cursor, change colours or fake a line on the terminal; tabs stay."""
-    return "".join(c if c.isprintable() or c == "\t" else repr(c)[1:-1] for c in redact(text))
 
 
 def _lines(text: str) -> list[str]:

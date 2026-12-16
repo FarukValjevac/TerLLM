@@ -76,3 +76,9 @@ def test_redact_works_without_a_keychain(monkeypatch):
     keyring.set_keyring(fail.Keyring())
     monkeypatch.setenv("GEMINI_API_KEY", KEY)
     assert keys.redact(f"error: {KEY}") == "error: [REDACTED]"
+
+
+def test_shown_redacts_and_escapes_everything_that_is_not_printable_but_tabs(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", KEY)
+    text = f"a\x1b[2K\r\n‮\x00\tb {KEY} é"
+    assert keys.shown(text) == "a\\x1b[2K\\r\\n\\u202e\\x00\tb [REDACTED] é"

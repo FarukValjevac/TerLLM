@@ -717,6 +717,34 @@ def test_the_plan_is_shown_dimmed_once_before_the_change_it_leads_to(tmp_path):
     assert (tmp_path / "notes.txt").read_text() == "bye\n"
 
 
+TRICK = "hi\x1b]0;pwned\x07\r‮fake"
+TRICK_SHOWN = "hi\\x1b]0;pwned\\x07\\r\\u202efake"
+
+
+def test_a_tool_line_and_a_plan_item_are_shown_redacted_and_escaped_and_the_plan_keeps_its_lines(tmp_path, monkeypatch):
+    key = "test-key-not-real"
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    todos = [{"content": f"Run {TRICK} {key}", "status": "in_progress"}, {"content": "Say so", "status": "pending"}]
+    plan = ToolCall(name="write_todos", args={"todos": todos}, id="call-plan")
+    shell = ToolCall(name="shell", args={"command": f"echo {TRICK} {key}"}, id="call-shell")
+    chat = Chat(tmp_path, {GEMINI: [AIMessage("", tool_calls=[plan, shell]), "Done."]})
+
+    chat.type(f"Run it.\ry\r{CTRL_D}")
+
+    assert chat.printed == [
+        "Plan:",
+        f"  [~] Run {TRICK_SHOWN} [REDACTED]",
+        "  [ ] Say so",
+        f"Run in {tmp_path}:",
+        f"  echo {TRICK_SHOWN} [REDACTED]",
+        "shell echo hi\\x1b]0;pwned\\x07 \\u202efake [REDACTED]",
+        "Done.",
+        BY_GEMINI,
+    ]
+    assert "\x1b" not in chat.out.getvalue()
+    assert "‮" not in chat.out.getvalue()
+
+
 def test_a_change_is_asked_for_and_made_in_a_turn_after_a_cancelled_one(tmp_path):
     (tmp_path / "notes.txt").write_text("hello\n")
     replies = ["Hello.", KeyboardInterrupt(), AIMessage("", tool_calls=[EDIT]), "Changed it."]

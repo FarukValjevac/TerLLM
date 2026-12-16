@@ -91,7 +91,7 @@ def _clock() -> datetime:
 
 
 def _notify(line: str) -> None:
-    typer.echo(line, err=True)
+    typer.echo(keys.shown(line), err=True)
 
 
 @app.command()

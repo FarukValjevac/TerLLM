@@ -1,6 +1,9 @@
 """TerLLM's own middleware: `FreeTierFailover`; `ToolCallLines`, which shows each tool call on a line of its own; and
 `PlanLines`, which shows the agent's to-do list whenever it changes.
 
+They send notices to `notify`, one line each, as they are: the `notify` that shows them redacts them and escapes
+their control characters with `keys.shown`.
+
 `FreeTierFailover` picks a free model for every model call and moves on when one fails.
 
 The agent is built with any chat model; this middleware replaces it on every call with the first model in priority
@@ -198,12 +201,12 @@ class FreeTierFailover(AgentMiddleware):
                 self._once(notices, f"{model}: {reason}, skipped for this request")
                 continue
             if notices:
-                self._notify(redact(f"{_join(notices)}. Using {model}."))
+                self._notify(f"{_join(notices)}. Using {model}.")
             elif self._last_used and self.models.index(model) < self.models.index(self._last_used):
                 self._notify(f"{model} is available again: switching back from {self._last_used}.")
             return model
         if notices:
-            self._notify(redact(f"{_join(notices)}. No other model is available."))
+            self._notify(f"{_join(notices)}. No other model is available.")
         return None
 
     def _once(self, notices: list[str], notice: str) -> None:
@@ -261,7 +264,7 @@ class FreeTierFailover(AgentMiddleware):
 
 
 class ToolCallLines(AgentMiddleware):
-    """Sends one line to `notify` before each tool call runs: the tool's name and its main argument, redacted.
+    """Sends one line to `notify` before each tool call runs: the tool's name and its main argument.
 
     The main argument is the first one of the tool's own parameters that the call gives (the path of `read_file`, the
     pattern of a search), with its whitespace collapsed so the line stays one line. Tool results are never shown.
@@ -280,7 +283,7 @@ class ToolCallLines(AgentMiddleware):
             arguments = call["args"]
             names = [name for name in request.tool.args if name in arguments] if request.tool else list(arguments)
             main = " ".join(str(arguments[names[0]]).split()) if names else ""
-            self._notify(redact(f"{call['name']} {main}".rstrip()))
+            self._notify(f"{call['name']} {main}".rstrip())
         return handler(request)
 
 
@@ -288,10 +291,10 @@ class PlanLines(AgentMiddleware):
     """Sends the to-do list a model turn writes with `write_todos` (from `TodoListMiddleware`) to `notify`, after the
     model call and before any tool runs, so the plan is shown before the user is asked to approve what it leads to.
 
-    It shows the list only when it differs from the one in the state (`todos`), as one line per item marked to do,
-    in progress or done, redacted. A list the tool would reject shows nothing, and so does a call already answered:
-    `TodoListMiddleware` answers parallel `write_todos` calls with an error, so it must check the turn first (its
-    `after_model` runs first, that is, it comes later in the middleware list).
+    It shows the list only when it differs from the one in the state (`todos`), as one notice per line: a heading,
+    then one line per item marked to do, in progress or done. A list the tool would reject shows nothing, and so does a
+    call already answered: `TodoListMiddleware` answers parallel `write_todos` calls with an error, so it must check
+    the turn first (its `after_model` runs first, that is, it comes later in the middleware list).
     """
 
     def __init__(self, notify: Callable[[str], None]) -> None:
@@ -309,10 +312,11 @@ class PlanLines(AgentMiddleware):
                 except ValidationError:
                     return
                 if todos != state.get("todos"):
-                    self._notify(redact(_plan(todos)))
+                    for line in _plan(todos):
+                        self._notify(line)
 
 
-def _plan(todos: list[Todo]) -> str:
+def _plan(todos: list[Todo]) -> list[str]:
     if not todos:
-        return "Plan cleared."
-    return "\n".join(["Plan:", *(f"  {TODO_MARKERS[todo['status']]} {todo['content']}" for todo in todos)])
+        return ["Plan cleared."]
+    return ["Plan:", *(f"  {TODO_MARKERS[todo['status']]} {todo['content']}" for todo in todos)]
