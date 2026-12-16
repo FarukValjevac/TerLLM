@@ -60,8 +60,10 @@ uv run terllm --version
 - Keys come from the OS keychain (`keyring`), then environment variables. Never write a key to output, errors, logs,
   config, state or fixtures. An error or log message that can hold a request or response goes through
   `keys.redact`; a new command joins the table in `tests/test_leaks.py`.
-- Files TerLLM keeps (the state file, the catalogue cache) are written with `files.write_atomic`; the state file
-  only under its lock.
+- Files TerLLM keeps (the state file, the catalogue cache) and the files the agent edits are written with
+  `files.write_atomic`; the state file only under its lock.
+- Tools that change something (`tools.change_tools`) are only given behind `HumanInTheLoopMiddleware`
+  (`build_agent(..., can_change=True)` with a checkpointer); `ask` cannot ask, so it only reads.
 - Don't lower a check, skip a test or loosen a lint rule to get CI green.
 - Green checks are not a review. Before opening a pull request, read the diff against these standards.
 - Never `git commit --no-verify`.
