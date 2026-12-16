@@ -79,8 +79,14 @@ def models_json(providers: list[dict], catalog: Catalog) -> str:
     return json.dumps({"catalogue_fetched_at": fetched, "providers": providers}, indent=2)
 
 
-def status_rows(statuses: list[ModelStatus], zone: tzinfo | None = None) -> list[Row]:
-    """The header and one row per model; times in `zone`, None being the system's local zone."""
+def local_zone() -> tzinfo | None:
+    """The zone `status` and the session show times in; None is the system's local zone. Tests replace it."""
+    return None
+
+
+def status_rows(statuses: list[ModelStatus]) -> list[Row]:
+    """The header and one row per model; times in `local_zone()`."""
+    zone = local_zone()
     return [("MODEL", "STATUS", "UNTIL", "FAILURE", "REQUESTS TODAY")] + [
         (
             str(s.model),
@@ -93,8 +99,8 @@ def status_rows(statuses: list[ModelStatus], zone: tzinfo | None = None) -> list
     ]
 
 
-def status_table(statuses: list[ModelStatus], zone: tzinfo | None = None) -> str:
-    return table(status_rows(statuses, zone))
+def status_table(statuses: list[ModelStatus]) -> str:
+    return table(status_rows(statuses))
 
 
 def _until(status: ModelStatus, zone: tzinfo | None) -> str:

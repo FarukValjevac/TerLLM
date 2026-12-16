@@ -1,6 +1,6 @@
 import sys
 import traceback
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, datetime
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
@@ -178,11 +178,6 @@ def key_remove(provider: str) -> None:
     typer.echo(f"Removed the {provider} key from the OS keychain.")
 
 
-def _local_zone() -> tzinfo | None:
-    """The zone `status` shows times in; None is the system's local zone."""
-    return None
-
-
 @app.command()
 def status(
     as_json: Annotated[bool, typer.Option("--json", help="Print the same data as JSON, times in UTC.")] = False,
@@ -196,5 +191,4 @@ def status(
     except ConfigError as error:
         typer.echo(error, err=True)
         raise typer.Exit(1) from None
-    zone = _local_zone()
-    typer.echo(report.status_json(statuses) if as_json else report.status_table(statuses, zone))
+    typer.echo(report.status_json(statuses) if as_json else report.status_table(statuses))
