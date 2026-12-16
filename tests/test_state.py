@@ -163,6 +163,14 @@ def test_a_corrupt_file_counts_as_empty_and_is_replaced_on_write(path, content):
     assert State(path).usage(HYDROGEN, NOW) == 1
 
 
+def test_an_unreadable_file_counts_as_empty(path):
+    path.mkdir(parents=True)  # a folder where the file should be: reading raises IsADirectoryError, an OSError
+    state = State(path)
+
+    assert state.usage(HYDROGEN, NOW) == 0
+    assert state.cooldown(HYDROGEN, NOW) is None
+
+
 def test_a_failed_write_raises_and_keeps_the_file(path, monkeypatch):
     state = State(path)
     state.record_request(HYDROGEN, NOW)

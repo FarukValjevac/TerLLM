@@ -108,7 +108,7 @@ class State:
     def _read(self) -> _Data:
         try:
             return _parse(self.path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, ValueError, TypeError, KeyError, AttributeError):
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
             return _Data({}, {})
 
     @contextmanager
