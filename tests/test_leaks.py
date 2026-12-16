@@ -79,6 +79,8 @@ def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_
     memory_keyring.set_password("terllm", "gemini", KEYCHAIN_KEY)
     monkeypatch.setenv("OPENROUTER_API_KEY", ENV_KEY)
     result = CliRunner().invoke(cli.app, args, input=stdin)
+    if args[0] == "ask" and "--help" not in args:
+        assert result.exit_code == 3, "the ask row must reach the refused-key path, where the key is echoed"
     exception = "".join(traceback.format_exception(result.exception)) if result.exception else ""
     files = _files(user_dir)
     for key in FAKE_KEYS:

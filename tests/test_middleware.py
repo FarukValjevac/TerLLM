@@ -268,6 +268,15 @@ def test_a_missing_key_skips_the_provider_and_is_named_when_nothing_is_left(tmp_
     assert run.calls(GEMINI) == 0
 
 
+def test_a_missing_key_notice_reads_as_one_sentence(tmp_path):
+    run = Run(tmp_path, {GEMINI: ["gemini"], STRONG: ["strong"]}, no_key=("gemini",))
+
+    assert run.ask() == "strong"
+    [notice] = run.notices
+    assert ".." not in notice
+    assert notice.endswith(f"Using {STRONG}.")
+
+
 @pytest.mark.parametrize(
     ("error", "kind", "until"),
     [
