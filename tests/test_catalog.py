@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx2
@@ -32,6 +32,7 @@ def test_fetches_the_catalogue_and_caches_only_terllm_providers(serve, path):
 
     assert "anthropic" in RECORDED
     assert catalog.data == CATALOGUE
+    assert catalog.fetched_at == MORNING
     assert catalog.lookup(HYDROGEN) == ModelInfo(1048576, 65536, True)
     assert json.loads(path.read_text(encoding="utf-8")) == {"fetched_at": MORNING.isoformat(), "data": CATALOGUE}
     assert [p.name for p in path.parent.iterdir()] == [path.name]
@@ -44,6 +45,7 @@ def test_a_second_call_on_the_same_utc_day_reads_the_cache(serve, path):
     catalog = load_catalog(server.client, NIGHT, path)
 
     assert len(server.requests) == 1
+    assert catalog.fetched_at == MORNING
     assert catalog.lookup(GLM) == ModelInfo(1048576, 131072, True)
 
 
@@ -77,6 +79,7 @@ def test_a_failed_fetch_falls_back_to_an_old_cache(serve, path, failure):
     catalog = load_catalog(server.client, NEXT_DAY, path)
 
     assert catalog.lookup(HYDROGEN) == ModelInfo(1048576, 65536, True)
+    assert catalog.fetched_at == NIGHT
     assert json.loads(path.read_text(encoding="utf-8"))["fetched_at"] == NIGHT.isoformat()
 
 
@@ -87,6 +90,7 @@ def test_offline_without_a_cache_every_model_is_unknown(serve, path):
 
     assert catalog.lookup(HYDROGEN) is None
     assert catalog.lookup(GLM) is None
+    assert catalog.fetched_at is None
     assert not path.exists()
 
 
@@ -177,3 +181,18 @@ def test_a_missing_or_odd_field_is_none(entry, info):
 @pytest.mark.parametrize("data", [{}, {"google": []}, {"google": {"models": []}}, {"google": {"models": {"m": 1}}}])
 def test_a_catalogue_of_an_unexpected_shape_gives_unknown(data):
     assert Catalog(data).lookup(ModelId("gemini", "m")) is None
+
+
+@pytest.mark.parametrize(
+    ("fetched_at", "stale"),
+    [
+        (MORNING, False),
+        (NIGHT, False),
+        (datetime(2026, 12, 13, 23, 59, 59, tzinfo=UTC), True),
+        (datetime(2026, 12, 14, 1, 0, tzinfo=timezone(timedelta(hours=2))), True),
+        (datetime(2026, 12, 13, 20, 0, tzinfo=timezone(timedelta(hours=-5))), False),
+        (None, True),
+    ],
+)
+def test_a_catalogue_is_stale_when_fetched_before_today_utc(fetched_at, stale):
+    assert Catalog({}, fetched_at).is_stale(NIGHT) is stale

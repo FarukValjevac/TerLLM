@@ -42,7 +42,14 @@ def _object(value: object) -> dict:
 
 @dataclass(frozen=True)
 class Catalog:
+    """The catalogue and when it was fetched from models.dev; `fetched_at` is None when there is none."""
+
     data: dict
+    fetched_at: datetime | None = None
+
+    def is_stale(self, now: datetime) -> bool:
+        """True when the catalogue was fetched before `now`'s UTC date, or never."""
+        return self.fetched_at is None or self.fetched_at.astimezone(UTC).date() < now.astimezone(UTC).date()
 
     def lookup(self, model: ModelId) -> ModelInfo | None:
         """The catalogue entry of a model, or None when models.dev does not list it."""
@@ -63,7 +70,7 @@ def cache_path() -> Path:
     return platformdirs.user_cache_path("terllm") / "models.dev.json"
 
 
-def _read_cache(path: Path) -> tuple[datetime, dict] | None:
+def _read_cache(path: Path) -> Catalog | None:
     try:
         cache = json.loads(path.read_text(encoding="utf-8"))
         fetched_at = datetime.fromisoformat(cache["fetched_at"])
@@ -72,7 +79,7 @@ def _read_cache(path: Path) -> tuple[datetime, dict] | None:
         return None
     if fetched_at.tzinfo is None or not isinstance(data, dict):
         return None
-    return fetched_at, data
+    return Catalog(data, fetched_at)
 
 
 def load_catalog(client: httpx2.Client, now: datetime, path: Path | None = None) -> Catalog:
@@ -82,8 +89,8 @@ def load_catalog(client: httpx2.Client, now: datetime, path: Path | None = None)
     """
     path = path or cache_path()
     cached = _read_cache(path)
-    if cached and cached[0].astimezone(UTC).date() == now.astimezone(UTC).date():
-        return Catalog(cached[1])
+    if cached and not cached.is_stale(now):
+        return cached
     try:
         response = client.get(URL)
         response.raise_for_status()
@@ -91,8 +98,8 @@ def load_catalog(client: httpx2.Client, now: datetime, path: Path | None = None)
     except (httpx2.HTTPError, ValueError):
         data = None
     if not isinstance(data, dict):
-        return Catalog(cached[1] if cached else {})
+        return cached or Catalog({})
     data = {key: data[key] for key in PROVIDERS.values() if key in data}
     with contextlib.suppress(OSError):
         write_atomic(path, json.dumps({"fetched_at": now.isoformat(), "data": data}))
-    return Catalog(data)
+    return Catalog(data, now)

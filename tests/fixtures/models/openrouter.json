@@ -1,0 +1,10 @@
+{
+  "data": [
+    {"id": "google/lyria-4", "name": "Google: Lyria 4", "context_length": 1048576},
+    {"id": "scaledown/toolcall:free", "name": "ScaleDown: Toolcall (free)", "context_length": 1000000},
+    {"id": "z-ai/glm-5.3", "name": "Z.ai: GLM 5.3", "context_length": 1048576},
+    {"id": "z-ai/glm-5.3:free", "name": "Z.ai: GLM 5.3 (free)", "context_length": 1048576},
+    {"id": "nvidia/nemotron-3-ultra-550b-a55b:free", "name": "NVIDIA: Nemotron 3 Ultra (free)", "context_length": 1000000},
+    {"id": "google/gemma-4-31b-it:free", "name": "Google: Gemma 4 31B (free)", "context_length": 262144}
+  ]
+}

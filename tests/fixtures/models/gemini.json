@@ -1,0 +1,9 @@
+{
+  "object": "list",
+  "data": [
+    {"id": "models/gemini-4-hydrogen", "object": "model", "owned_by": "google"},
+    {"id": "models/gemini-3.8-flash", "object": "model", "owned_by": "google"},
+    {"id": "models/gemini-embedding-001", "object": "model", "owned_by": "google"},
+    {"id": "models/imagen-4.0-generate-001", "object": "model", "owned_by": "google"}
+  ]
+}
