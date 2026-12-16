@@ -7,6 +7,7 @@ import keyring
 import pytest
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
+from langchain_core.language_models import GenericFakeChatModel
 
 os.environ["TZ"] = "UTC"
 time.tzset()
@@ -22,6 +23,15 @@ def block_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect_ex", _no_network)
     monkeypatch.setattr(socket, "create_connection", _no_network)
     monkeypatch.setattr(socket, "getaddrinfo", _no_network)
+
+
+@pytest.fixture(autouse=True)
+def fake_models_take_tools(monkeypatch):
+    """The agent always has tools, and `GenericFakeChatModel` cannot bind them: binding returns the model itself.
+
+    Its replies are scripted, so the tools would not change them anyway.
+    """
+    monkeypatch.setattr(GenericFakeChatModel, "bind_tools", lambda self, tools, **kwargs: self, raising=False)
 
 
 class InMemoryKeyring(KeyringBackend):

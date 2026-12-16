@@ -1,4 +1,6 @@
-"""`FreeTierFailover`: the middleware that picks a free model for every model call and moves on when one fails.
+"""TerLLM's own middleware: `FreeTierFailover`, and `ToolCallLines`, which shows each tool call on a line of its own.
+
+`FreeTierFailover` picks a free model for every model call and moves on when one fails.
 
 The agent is built with any chat model; this middleware replaces it on every call with the first model in priority
 order that can take the request:
@@ -43,11 +45,12 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 
 import openai
-from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
+from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse, ToolCallRequest
 from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
+from langgraph.types import Command
 
 from terllm.catalog import Catalog
 from terllm.config import ModelId
@@ -239,3 +242,25 @@ class FreeTierFailover(AgentMiddleware):
             f"{m}: {reason}" for m, reason in skipped.items() if m not in cooldowns and m.provider not in self._refused
         )
         return f"No model is available: {_join(reasons)}."
+
+
+class ToolCallLines(AgentMiddleware):
+    """Sends one line to `notify` before each tool call runs: the tool's name and its main argument, redacted.
+
+    The main argument is the first one of the tool's own parameters that the call gives (the path of `read_file`, the
+    pattern of a search), with its whitespace collapsed so the line stays one line. Tool results are never shown.
+    """
+
+    def __init__(self, notify: Callable[[str], None]) -> None:
+        super().__init__()
+        self._notify = notify
+
+    def wrap_tool_call(
+        self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], ToolMessage | Command]
+    ) -> ToolMessage | Command:
+        call = request.tool_call
+        arguments = call["args"]
+        names = [name for name in request.tool.args if name in arguments] if request.tool else list(arguments)
+        main = " ".join(str(arguments[names[0]]).split()) if names else ""
+        self._notify(redact(f"{call['name']} {main}".rstrip()))
+        return handler(request)

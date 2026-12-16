@@ -143,6 +143,32 @@ def test_ask_sends_notices_to_stderr_only(ask_server, memory_keyring, monkeypatc
     assert [request.method for request in server.requests] == ["GET", "POST", "POST"]
 
 
+def test_ask_reads_the_current_folder_and_prints_tool_lines_and_notices_on_stderr_in_order(
+    ask_server, memory_keyring, monkeypatch, tmp_path
+):
+    memory_keyring.set_password("terllm", "gemini", KEY)
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    (tmp_path / "project").mkdir()
+    (tmp_path / "project" / "cli.py").write_text("def main(): ...\n")
+    monkeypatch.chdir(tmp_path / "project")
+    read = {"id": "call-1", "type": "function", "function": {"name": "read_file", "arguments": '{"path": "cli.py"}'}}
+    message = {"role": "assistant", "content": None, "tool_calls": [read]}
+    calling = httpx2.Response(200, json={"choices": [{"index": 0, "message": message, "finish_reason": "tool_calls"}]})
+    server = ask_server(
+        NOT_FOUND, calling, recorded("gemini_openai_429_resource_exhausted"), recorded("openrouter_200_answer")
+    )
+
+    result = runner.invoke(app, ["ask", "Where is main?"])
+
+    assert result.exit_code == 0
+    assert result.stdout == f"{ANSWER}\n"
+    first, second = result.stderr.splitlines()
+    assert first == "read_file cli.py"
+    assert second.startswith("gemini/gemini-x: rate limited until")
+    assert second.endswith("Using openrouter/vendor/model:free.")
+    assert "def main(): ..." in json.loads(server.requests[-1].content)["messages"][-1]["content"]
+
+
 def test_ask_without_any_key_says_how_to_add_one(ask_server):
     server = ask_server(NOT_FOUND)
 

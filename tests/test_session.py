@@ -70,12 +70,15 @@ class Chat:
         self.now = NOW
         self.builds = 0
         self.out = io.StringIO()
+        self.root = tmp_path
         self.state = State(tmp_path / "state.json")
         self.session = Session(list(models), self._build, PlainTextOutput(self.out))
 
     def _build(self, models, **kwargs):
         self.builds += 1
-        return agent.build_agent(models, self._chat_model, self.state, Catalog({}), lambda: self.now, **kwargs)
+        return agent.build_agent(
+            models, self._chat_model, self.state, Catalog({}), lambda: self.now, root=self.root, **kwargs
+        )
 
     def _chat_model(self, model):
         if model.provider in self.no_key:
