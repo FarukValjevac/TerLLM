@@ -74,7 +74,7 @@ product being built together.
 - **Agent instructions state a goal and rules, never a step-by-step script.** If steps must happen in a fixed order,
   they are code.
 - **Tests never call a model or the network.** Agents run on fake chat models (`GenericFakeChatModel`), HTTP is
-  mocked with `respx`, the clock is injected, and tests run in UTC.
+  mocked with `respx` (or `httpx2.MockTransport` for the OpenAI SDK), the clock is injected, and tests run in UTC.
 - **Releases follow pq-readiness.** release-please keeps one release pull request; publishing its draft release puts
   the version on PyPI (trusted publishing, no token) and updates `Formula/terllm.rb` in the existing
   [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap). macOS and Linux only. Only the maintainer merges the
