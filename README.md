@@ -59,7 +59,8 @@ The files that make this work are short enough to copy into your own projects:
 ## Status
 
 Early: keys, config, failover, `terllm ask`, `terllm status`, `terllm models` and the session (`terllm`) with its
-slash commands work, and the agent reads and searches your code. This README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
+slash commands work. The agent reads and searches your code, and in the session it edits files and runs commands
+after you approve each one. This README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
 are [issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22).
 
 ```sh
@@ -69,9 +70,9 @@ terllm ask "What does this project do?" > answer.txt
 terllm ask < question.txt                     # without an argument, or with -, the question comes from stdin
 ```
 
-The agent reads files and searches them by name and by text, only inside the folder it was started in. It cannot
-change files or run commands. Each tool call shows one line on stderr, such as `read_file src/app.py`, with no file
-contents. The answer goes to stdout, and the tool lines and notices about models switching go to stderr, so
+The agent reads files and searches them by name and by text, only inside the folder it was started in. With `ask`
+it never changes files or runs commands. Each tool call shows one line on stderr, such as `read_file src/app.py`,
+with no file contents. The answer goes to stdout, and the tool lines and notices about models switching go to stderr, so
 `answer.txt` holds only the answer. `ask` exits with 0 when it answered, 1 when no key is set or the config is invalid,
 2 when the question is empty, 3 when no model is available right now (the message says until when) and 4 when it
 stopped at a call limit.
@@ -88,6 +89,17 @@ answered last, or the pinned model. Each answer ends with a dimmed line naming i
 cancels the answer being written and returns to the prompt, as if the question had not been asked; Ctrl-D or `/exit`
 leaves.
 Without a terminal (stdin piped or redirected), `terllm` prints its help.
+
+In the session the agent can also edit files and run shell commands in the folder, each only after you say yes.
+Before a command it shows the whole command and the folder it runs in. Before an edit it shows the file and a diff
+of at most 20 lines, each cut at 200 characters; every cut is marked (`…`, `... 5 more lines`), the question says how
+much is hidden, and `a` shows the whole diff. Keys are redacted and control characters show escaped (`\x1b`, `\r`),
+so nothing shown can rewrite your terminal. `Apply? [y/N]` or `Run? [y/N]` takes `y` or `yes`; anything else, Enter,
+Ctrl-C or Ctrl-D refuses that change, the agent is told so and goes on without it. A command runs with your rights,
+not in a sandbox, so read it before you say yes. Ctrl-C while the agent works cancels the turn as usual, but changes
+you already approved in that turn stay in your files: the conversation forgets them, your folder does not. For work
+of several steps the agent keeps a to-do list, shown dimmed whenever it changes and before the change it leads to:
+`[ ]` to do, `[~]` in progress, `[x]` done.
 
 A line starting with `/` is a command for the session, never a question; Tab completes the commands and model IDs:
 
@@ -124,7 +136,7 @@ least one provider listed its models, 1 otherwise.
 | `terllm status` | Each model, whether it is limited and until when, and today's usage. Works now. | v1 |
 | `terllm models` | The models your keys give you access to: OpenRouter's `:free` ones and every model your Gemini key sees. Works now. | v1 |
 | `terllm` | An interactive session that remembers the conversation; `/model` picks or pins a model, `/status`, `/models`, `/clear`, `/help` and `/exit` do what they say. Works now. | v1 |
-| (in the session) | The agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |
+| (in the session) | The agent edits files or runs commands only after you approve each one, and plans as a to-do list. Works now. | v2 |
 | `terllm key set <provider>` / `terllm key remove <provider>` | Store or remove a Gemini or OpenRouter key in the OS keychain; `GEMINI_API_KEY` and `OPENROUTER_API_KEY` work too. Works now. | v1 |
 
 Once the first release is on [PyPI](https://pypi.org/project/terllm/), it installs on macOS and Linux with uv or
@@ -147,15 +159,15 @@ How failover works:
 - Keys live in your OS keychain or in environment variables, never in a config file or a log.
 
 > **Privacy:** some free tiers, including Gemini's, may use your prompts to train models. `ask` and the session send
-> the provider the contents of every file the agent reads in your folder, so check each provider's terms before you
-> add its key. Files whose names look secret (`.env`, `*.pem`, `*.key`, SSH keys, `.netrc`, `.npmrc`, `.pypirc`,
-> `credentials*`, `.git/config` and the like) are never read or listed; a secret in any other file is sent like the
-> rest of the code.
+> the provider the contents of every file the agent reads in your folder (and in the session the output of every
+> command it runs, redacted of your keys), so check each provider's terms before you add its key. Files whose names
+> look secret (`.env`, `*.pem`, `*.key`, SSH keys, `.netrc`, `.npmrc`, `.pypirc`, `credentials*`, `.git/config` and the
+> like) are never read or listed; a secret in any other file is sent like the rest of the code.
 
 ## Stack
 
 Python 3.13 with [uv](https://docs.astral.sh/uv/). LangChain's `create_agent` and middleware, with `ChatOpenAI` for both
-providers (they speak the OpenAI API); LangGraph for the session's memory and, in v2, approvals. `typer`,
+providers (they speak the OpenAI API); LangGraph for the session's memory and approvals. `typer`,
 `prompt_toolkit`, `keyring` and `filelock` for the command line, keys and state. `httpx2` for HTTP. `pytest` with fake
 chat models and `httpx2.MockTransport`, so no test calls a model or the network. `ruff` for lint and format.
 

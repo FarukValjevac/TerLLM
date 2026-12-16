@@ -13,6 +13,14 @@ A line starting with `/` is a command and never reaches the model. `/model` pins
 model list becomes that one model, so a limit on it is reported instead of switching) or, with `auto`, goes back to
 the priority order with failover. Any valid `provider/model` ID can be pinned, also one not in the config.
 
+The agent can edit files and run commands in the folder `root`, each only after a yes: before a change, the session
+shows it and asks. A command is shown in full with the folder it runs in; an edit as its path and a diff of at most
+`MAX_SHOWN` lines of `MAX_SHOWN_CHARS` characters, every cut marked and counted in the question, where `a` shows the
+whole diff. Everything shown is redacted and its control characters escaped, so it cannot fake lines on the
+terminal. Only `y` or `yes` approves; anything else, Enter, Ctrl-C or Ctrl-D refuses that one change, the agent hears
+so and the turn goes on: Ctrl-C while the agent works cancels it. A cancelled turn is rolled back like any other, but
+the changes already made to files stay.
+
 Answers and command output are printed when they are finished; notices are printed dimmed as they come, on lines of
 their own. Each answer is followed by a dimmed line naming the model that gave it, and the bottom toolbar shows the
 model in use: the pinned one, or `auto` and the model that answered last. Both come from `FreeTierFailover`, which
@@ -20,8 +28,12 @@ reports the model of each call that succeeded.
 """
 
 from collections.abc import Callable, Iterable, Sequence
+from difflib import unified_diff
+from functools import partial
+from pathlib import Path
 from uuid import uuid4
 
+from langchain.agents.middleware.human_in_the_loop import ActionRequest
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
@@ -34,13 +46,16 @@ from prompt_toolkit.output import Output
 from terllm import report
 from terllm.agent import CallLimitReached, answer
 from terllm.config import ModelId
-from terllm.keys import KeysError
+from terllm.keys import KeysError, redact
 from terllm.middleware import NoModelAvailable
 from terllm.state import ModelStatus
 
 PROMPT = "> "
 PICK_PROMPT = "Model (number, ID or auto; Enter keeps it): "
 AUTO = "auto"
+QUESTIONS = {"edit_file": "Apply?", "shell": "Run?"}
+MAX_SHOWN = 20
+MAX_SHOWN_CHARS = 200
 COMMANDS = {
     "/model": "pick a model to pin for this session; /model <id> pins it, /model auto goes back to failover",
     "/models": "the models your keys give access to",
@@ -54,9 +69,10 @@ COMMANDS = {
 class Session:
     """One conversation over `models` in priority order.
 
-    `build(models, notify=..., checkpointer=..., refused=..., answered=...)` builds the agent (`agent.build_agent` with
-    its other arguments bound). `statuses(models)` returns the models' cooldowns and usage now; `providers(notify)`
-    lists the providers' models (`report.list_providers` with its other arguments bound). Everything goes to `output`.
+    `build(models, notify=..., checkpointer=..., refused=..., answered=..., can_change=...)` builds the agent
+    (`agent.build_agent` with its other arguments bound). `statuses(models)` returns the models' cooldowns and usage
+    now; `providers(notify)` lists the providers' models (`report.list_providers` with its other arguments bound).
+    `root` is the folder the agent works in. Everything goes to `output`.
     """
 
     def __init__(
@@ -66,6 +82,7 @@ class Session:
         output: Output,
         statuses: Callable[[list[ModelId]], list[ModelStatus]],
         providers: Callable[[Callable[[str], None]], list[dict]],
+        root: Path,
     ) -> None:
         self._priority = list(models)
         self._pinned: ModelId | None = None
@@ -74,6 +91,7 @@ class Session:
         self._output = output
         self._statuses = statuses
         self._providers = providers
+        self._root = root
         self._checkpointer = InMemorySaver()
         self._refused: dict[str, str] = {}
         self._agent: CompiledStateGraph | None = None
@@ -107,7 +125,7 @@ class Session:
                 if not self._command(text, prompt):
                     return
             elif text:
-                self._turn(text)
+                self._turn(text, prompt)
 
     def _command(self, text: str, prompt: PromptSession) -> bool:
         """Run one slash command; False means leave."""
@@ -165,9 +183,9 @@ class Session:
             return self._priority[int(text) - 1]
         return ModelId.parse(text)
 
-    def _turn(self, text: str) -> None:
+    def _turn(self, text: str, prompt: PromptSession) -> None:
         try:
-            reply = self._answer(text)
+            reply = self._answer(text, prompt)
         except KeyboardInterrupt:
             self._notice("Cancelled.")
         except KeysError as error:
@@ -182,7 +200,7 @@ class Session:
             self._print(reply)
             self._notice(f"— {self._answered_by}")
 
-    def _answer(self, text: str) -> str:
+    def _answer(self, text: str, prompt: PromptSession) -> str:
         if self._agent is None:
             self._agent = self._build(
                 self.models,
@@ -190,9 +208,10 @@ class Session:
                 checkpointer=self._checkpointer,
                 refused=self._refused,
                 answered=self._answered,
+                can_change=True,
             )
         try:
-            reply = answer(self._agent, text, self._config)
+            reply = answer(self._agent, text, self._config, partial(self._approve, prompt))
         except BaseException:
             # Before the first answer there is no checkpoint to go back to: the thread holds only this failed turn.
             if "checkpoint_id" not in self._config["configurable"]:
@@ -201,6 +220,58 @@ class Session:
         thread = {"configurable": {"thread_id": self._config["configurable"]["thread_id"]}}
         self._config = self._agent.get_state(thread).config
         return reply
+
+    def _approve(self, prompt: PromptSession, actions: list[ActionRequest]) -> list[bool]:
+        """Show each change and ask for it in turn; only `y` or `yes` approves."""
+        decisions = []
+        for action in actions:
+            # The model's arguments are not checked before the tool runs: any may be missing or of another type.
+            name, args = action["name"], {key: str(value) for key, value in action["args"].items()}
+            hidden, full = "", []
+            if name == "edit_file":
+                self._print(f"Edit {_shown(args.get('path', ''))}:")
+                old, new = _lines(args.get("old", "")), _lines(args.get("new", ""))
+                diff = [
+                    f"  {_shown(line)}" for line in list(unified_diff(old, new, lineterm=""))[2:] if line[:2] != "@@"
+                ]
+                hidden = self._show_cut(diff)
+                full = diff if hidden else []
+            else:
+                self._print(f"Run in {_shown(str(self._root))}:")
+                for line in _lines(args.get("command", "")):
+                    self._print(f"  {_shown(line)}")
+            if hidden:
+                reply = self._ask(prompt, f"{QUESTIONS[name]} ({hidden}; a shows all) [y/N/a] ")
+            else:
+                reply = self._ask(prompt, f"{QUESTIONS[name]} [y/N] ")
+            if full and reply in ("a", "all"):
+                for line in full:
+                    self._print(line)
+                reply = self._ask(prompt, f"{QUESTIONS[name]} [y/N] ")
+            decisions.append(reply in ("y", "yes"))
+        return decisions
+
+    def _show_cut(self, lines: list[str]) -> str:
+        """Print at most `MAX_SHOWN` of `lines`, each cut after `MAX_SHOWN_CHARS` characters and marked `…`; returns
+        what was left out, or an empty text when nothing was."""
+        cut = 0
+        for line in lines[:MAX_SHOWN]:
+            if len(line) > MAX_SHOWN_CHARS:
+                cut += 1
+                line = f"{line[:MAX_SHOWN_CHARS]}…"
+            self._print(line)
+        more = len(lines) - MAX_SHOWN
+        if more > 0:
+            self._print(f"  ... {more} more lines")
+        hidden = [f"{more} more lines" if more > 0 else "", f"{cut} cut short" if cut else ""]
+        return ", ".join(part for part in hidden if part)
+
+    def _ask(self, prompt: PromptSession, question: str) -> str:
+        """The reply to `question`, lowercased; Ctrl-C and Ctrl-D reply nothing."""
+        try:
+            return prompt.prompt(question).strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            return ""
 
     def _answered(self, model: ModelId) -> None:
         self._answered_by = model
@@ -228,3 +299,14 @@ class _Completer(Completer):
             yield from self._ids.get_completions(Document(text.removeprefix("/model ").lstrip()), complete_event)
         elif " " not in text:
             yield from self._commands.get_completions(document, complete_event)
+
+
+def _shown(text: str) -> str:
+    """`text` redacted, with every character that is not printable escaped (`\\x1b`, `\\r`, `\\n`), so it cannot move
+    the cursor, change colours or fake a line on the terminal; tabs stay."""
+    return "".join(c if c.isprintable() or c == "\t" else repr(c)[1:-1] for c in redact(text))
+
+
+def _lines(text: str) -> list[str]:
+    """The lines of `text`, split at newlines only, so a carriage return stays in its line to be shown escaped."""
+    return text.removesuffix("\n").split("\n") if text else []
