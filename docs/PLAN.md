@@ -6,7 +6,8 @@
 keep getting answers all day.** `terllm ask` runs a LangChain agent that reads and searches the current folder. Every
 model call goes through TerLLM's failover middleware: it uses the first model on the user's list, moves to the next
 when a limit is actually hit, says which model stopped and until when, and goes back once the limit expires.
-`terllm status` and `terllm models` show what is happening and why.
+`terllm status` and `terllm models` show what is happening and why, and `terllm` on its own opens an interactive
+session that remembers the conversation and lets the user pick the model with `/model`.
 
 v1 is done when:
 
@@ -35,13 +36,14 @@ criteria live in the issues, so there is one place to tick them. Progress is on 
 | [US-04](https://github.com/FarukValjevac/TerLLM/issues/13) | Users get an answer even when a model runs out | #14 chat models, #15 state, #16 failover middleware, #17 `ask` |
 | [US-05](https://github.com/FarukValjevac/TerLLM/issues/18) | Users see which models they have and which are limited | #19 `models`, #20 `status` |
 | [US-06](https://github.com/FarukValjevac/TerLLM/issues/23) | The agent reads and searches your code | #24 read and search tools, #25 tools and limits |
+| [US-09](https://github.com/FarukValjevac/TerLLM/issues/75) | Users chat with TerLLM in an interactive session | #76 session, #77 slash commands and `/model`, #78 model in use |
 | [US-08](https://github.com/FarukValjevac/TerLLM/issues/30) | Users install TerLLM with Homebrew or uv | #31 release pull request, #32 PyPI, #33 Homebrew formula |
 
 ### v2
 
 | Story | Outcome | Sub-issues |
 | --- | --- | --- |
-| [US-07](https://github.com/FarukValjevac/TerLLM/issues/26) | The agent changes your code with your approval | #27 edit and shell behind approval, #28 to-do list, #29 `terllm agent` session |
+| [US-07](https://github.com/FarukValjevac/TerLLM/issues/26) | The agent changes your code with your approval | #27 edit and shell behind approval, #28 to-do list, #29 approvals in the session |
 
 Candidates after that: subagents for larger tasks, `terllm serve` as an OpenAI-compatible endpoint, evals that rank
 the free models on coding tasks, and paid keys as a last fallback.

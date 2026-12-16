@@ -92,7 +92,8 @@ least one provider listed its models, 1 otherwise.
 | `terllm ask "<question>"` | The agent reads and searches the current folder and answers, failing over between models as limits are hit. Answers and fails over now; reading the folder comes with US-06. | v1 |
 | `terllm status` | Each model, whether it is limited and until when, and today's usage. Works now. | v1 |
 | `terllm models` | The models your keys give you access to: OpenRouter's `:free` ones and every model your Gemini key sees. Works now. | v1 |
-| `terllm agent` | An interactive session where the agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |
+| `terllm` | An interactive session that remembers the conversation; `/model` picks or pins a model, `/status`, `/models`, `/clear`, `/help` and `/exit` do what they say. | v1 |
+| (in the session) | The agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |
 | `terllm key set <provider>` / `terllm key remove <provider>` | Store or remove a Gemini or OpenRouter key in the OS keychain; `GEMINI_API_KEY` and `OPENROUTER_API_KEY` work too. Works now. | v1 |
 
 Once v0.1.0 is released, it installs on macOS and Linux with either of:
