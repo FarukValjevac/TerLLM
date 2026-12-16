@@ -58,8 +58,8 @@ The files that make this work are short enough to copy into your own projects:
 
 ## Status
 
-Early: keys, config, failover, `terllm ask`, `terllm status`, `terllm models` and the session (`terllm`) work, and the
-agent reads and searches your code. This README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
+Early: keys, config, failover, `terllm ask`, `terllm status`, `terllm models` and the session (`terllm`) with its
+slash commands work, and the agent reads and searches your code. This README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
 are [issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22).
 
 ```sh
