@@ -86,3 +86,87 @@ jobs:
           done
           echo "::error title=Install check::uvx terllm@$version --version failed for 5 minutes on $RUNNER_OS."
           exit 1
+
+  # Writes Formula/terllm.rb in FarukValjevac/homebrew-tap from this release on PyPI. The whole formula is written
+  # and its resources resolved again on every run, so a second run for one version commits nothing. PACKAGES_TOKEN
+  # (Contents read/write on homebrew-tap only) is a secret of the pypi environment, so this job runs there.
+  homebrew:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: pypi
+    timeout-minutes: 90
+    permissions: {}
+    steps:
+      - name: Update Formula/terllm.rb in the tap
+        env:
+          TAG: ${{ github.ref_name }}
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$PACKAGES_TOKEN" ]; then
+            echo "::error title=Homebrew::PACKAGES_TOKEN is not a secret of the pypi environment."
+            exit 1
+          fi
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          version=${TAG#v}
+          read -r url sha < <(curl -fsS "https://pypi.org/pypi/terllm/$version/json" \
+            | jq -r '.urls[] | select(.packagetype == "sdist") | "\(.url) \(.digests.sha256)"')
+          test -n "$url" && test -n "$sha"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PACKAGES_TOKEN" | base64 -w0)"
+          git() { command git -c "http.https://github.com/.extraheader=$auth" "$@"; }
+          # Register the clone where Homebrew resolves the formula by its full name.
+          tap=$(brew --repository FarukValjevac/tap)
+          git clone --depth 1 https://github.com/FarukValjevac/homebrew-tap.git "$tap"
+          cd "$tap"
+          # Rust builds pydantic-core, jiter, tiktoken and others from their sdists. keyring needs secretstorage
+          # on Linux, so cryptography and cffi are resources too: they need openssl, pkgconf and libffi.
+          cat > Formula/terllm.rb <<RUBY
+          class Terllm < Formula
+            include Language::Python::Virtualenv
+
+            desc "Coding agent that runs on free LLM tiers and switches models when one runs out"
+            homepage "https://github.com/FarukValjevac/TerLLM"
+            url "$url"
+            sha256 "$sha"
+            license "MIT"
+
+            depends_on "pkgconf" => :build
+            depends_on "rust" => :build
+            depends_on "openssl@3"
+            depends_on "python@3.13"
+
+            uses_from_macos "libffi"
+
+            def install
+              virtualenv_install_with_resources
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/terllm --version")
+            end
+          end
+          RUBY
+          brew trust --formula FarukValjevac/tap/terllm
+          # The main package was just published; keep the cooldown for its dependencies.
+          brew update-python-resources --version="$version" --ignore-main-package-cooldown FarukValjevac/tap/terllm
+          git add Formula/terllm.rb
+          if git diff --cached --quiet; then
+            echo "Formula already at $version"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore: terllm $version"
+          for attempt in 1 2 3; do
+            git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+            echo "Attempt $attempt: pushing to the tap failed; retrying in 10 seconds."
+            sleep 10
+          done
+          echo "::error title=Homebrew::Pushing Formula/terllm.rb to the tap failed 3 times."
+          exit 1
+      - name: brew installs the new version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew install FarukValjevac/tap/terllm
+          brew test FarukValjevac/tap/terllm
+          terllm --version | grep -F "${TAG#v}"
