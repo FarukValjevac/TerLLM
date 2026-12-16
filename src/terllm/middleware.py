@@ -28,6 +28,8 @@ Any other exception is a bug and propagates.
 Every attempt is counted with `State.record_request`. The state is only an optimisation: when it cannot be written
 (`OSError`), the user is told once and the run goes on without it.
 
+Each call that succeeds sends its model to `answered`, so a session can show which model answered last.
+
 Each switch sends one notice to `notify`: the model, why it is not used, until when (marked when estimated) and the
 model used instead. A model skipped without being tried (cooling down, too small) is announced once per run, and
 going back to a stronger model is announced too. When no model is left, `NoModelAvailable` says when the earliest
@@ -107,7 +109,8 @@ class FreeTierFailover(AgentMiddleware):
     `models` is the priority order, strongest first. `chat_model` builds the chat model of one of them (it may raise
     `KeysError` when its provider has no key); each is built once, when first needed. `clock` returns the current
     timezone-aware time. `notify` receives one line per switch. `refused` maps each provider that refused its key to
-    why; it is updated in place, so a later instance given the same dict skips them too.
+    why; it is updated in place, so a later instance given the same dict skips them too. `answered` receives the model
+    of each call that succeeded.
     """
 
     def __init__(
@@ -119,6 +122,7 @@ class FreeTierFailover(AgentMiddleware):
         clock: Callable[[], datetime],
         notify: Callable[[str], None],
         refused: dict[str, str] | None = None,
+        answered: Callable[[ModelId], None] | None = None,
     ) -> None:
         super().__init__()
         self.models = list(models)
@@ -127,6 +131,7 @@ class FreeTierFailover(AgentMiddleware):
         self._catalog = catalog
         self._clock = clock
         self._notify = notify
+        self._answered = answered
         self._built: dict[ModelId, BaseChatModel] = {}
         self._refused = {} if refused is None else refused
         self._noticed: set[str] = set()
@@ -156,6 +161,8 @@ class FreeTierFailover(AgentMiddleware):
             else:
                 if (answer := _error_answer(response)) is None:
                     self._last_used = model
+                    if self._answered:
+                        self._answered(model)
                     return response
                 headers = answer.response_metadata.get("headers", {})
                 body = {"choices": [{"finish_reason": "error"}]}

@@ -82,8 +82,11 @@ reached: `ask` on stderr with exit code 4, the session as a dimmed notice, after
 had not been asked. Ask something narrower to stay under them.
 
 `terllm` on its own starts a session: type a question, get the answer, and ask a follow-up; the session remembers
-the conversation until you leave it. Tool lines and notices about models switching show dimmed on lines of their own. Ctrl-C cancels
-the answer being written and returns to the prompt, as if the question had not been asked; Ctrl-D or `/exit` leaves.
+the conversation until you leave it. The toolbar at the bottom shows the model in use: `auto` and the model that
+answered last, or the pinned model. Each answer ends with a dimmed line naming its model, such as
+`— gemini/gemini-4-hydrogen`. Tool lines and notices about models switching show dimmed on lines of their own. Ctrl-C
+cancels the answer being written and returns to the prompt, as if the question had not been asked; Ctrl-D or `/exit`
+leaves.
 Without a terminal (stdin piped or redirected), `terllm` prints its help.
 
 A line starting with `/` is a command for the session, never a question; Tab completes the commands and model IDs:

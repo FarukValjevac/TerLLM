@@ -14,7 +14,9 @@ model list becomes that one model, so a limit on it is reported instead of switc
 the priority order with failover. Any valid `provider/model` ID can be pinned, also one not in the config.
 
 Answers and command output are printed when they are finished; notices are printed dimmed as they come, on lines of
-their own.
+their own. Each answer is followed by a dimmed line naming the model that gave it, and the bottom toolbar shows the
+model in use: the pinned one, or `auto` and the model that answered last. Both come from `FreeTierFailover`, which
+reports the model of each call that succeeded.
 """
 
 from collections.abc import Callable, Iterable, Sequence
@@ -52,9 +54,9 @@ COMMANDS = {
 class Session:
     """One conversation over `models` in priority order.
 
-    `build(models, notify=..., checkpointer=..., refused=...)` builds the agent (`agent.build_agent` with its other
-    arguments bound). `statuses(models)` returns the models' cooldowns and usage now; `providers(notify)` lists the
-    providers' models (`report.list_providers` with its other arguments bound). Everything goes to `output`.
+    `build(models, notify=..., checkpointer=..., refused=..., answered=...)` builds the agent (`agent.build_agent` with
+    its other arguments bound). `statuses(models)` returns the models' cooldowns and usage now; `providers(notify)`
+    lists the providers' models (`report.list_providers` with its other arguments bound). Everything goes to `output`.
     """
 
     def __init__(
@@ -67,6 +69,7 @@ class Session:
     ) -> None:
         self._priority = list(models)
         self._pinned: ModelId | None = None
+        self._answered_by: ModelId | None = None
         self._build = build
         self._output = output
         self._statuses = statuses
@@ -83,11 +86,19 @@ class Session:
         """The models in use: the pinned one, or the priority order."""
         return [self._pinned] if self._pinned else self._priority
 
+    def toolbar(self) -> str:
+        """The model in use, as the bottom toolbar shows it."""
+        if self._pinned:
+            return f"model: {self._pinned} (pinned)"
+        if self._answered_by:
+            return f"model: auto, {self._answered_by} answered last"
+        return f"model: {AUTO}"
+
     def run(self, prompt: PromptSession) -> None:
         """Read questions and commands from `prompt` until Ctrl-D or `/exit`."""
         while True:
             try:
-                text = prompt.prompt(PROMPT, completer=self._completer).strip()
+                text = prompt.prompt(PROMPT, completer=self._completer, bottom_toolbar=self.toolbar).strip()
             except KeyboardInterrupt:
                 continue
             except EOFError:
@@ -169,11 +180,16 @@ class Session:
                 self._notice(f"{self._pinned} is pinned, so nothing switches: /model auto goes back to failover.")
         else:
             self._print(reply)
+            self._notice(f"— {self._answered_by}")
 
     def _answer(self, text: str) -> str:
         if self._agent is None:
             self._agent = self._build(
-                self.models, notify=self._notice, checkpointer=self._checkpointer, refused=self._refused
+                self.models,
+                notify=self._notice,
+                checkpointer=self._checkpointer,
+                refused=self._refused,
+                answered=self._answered,
             )
         try:
             reply = answer(self._agent, text, self._config)
@@ -185,6 +201,9 @@ class Session:
         thread = {"configurable": {"thread_id": self._config["configurable"]["thread_id"]}}
         self._config = self._agent.get_state(thread).config
         return reply
+
+    def _answered(self, model: ModelId) -> None:
+        self._answered_by = model
 
     def _new_thread(self) -> RunnableConfig:
         return {"configurable": {"thread_id": uuid4().hex}}

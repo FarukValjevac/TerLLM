@@ -64,13 +64,20 @@ class Run:
         self.clock = Clock()
         self.state = State(tmp_path / "state.json")
         self.notices = []
+        self.answered = []
         self.models = {
             model: FakeChatModel(messages=chain(replies[:-1], repeat(replies[-1])))
             for model, replies in scripts.items()
         }
         self.no_key = no_key
         self.failover = FreeTierFailover(
-            list(scripts), self._build, self.state, catalog or Catalog({}), self.clock, self.notices.append
+            list(scripts),
+            self._build,
+            self.state,
+            catalog or Catalog({}),
+            self.clock,
+            self.notices.append,
+            answered=self.answered.append,
         )
         self.agent = create_agent(
             model=FakeChatModel(messages=iter([AssertionError("the agent's own model is never called")])),
@@ -116,6 +123,15 @@ def test_a_limit_switches_to_the_next_model_and_back_when_it_expires(tmp_path):
     assert run.ask() == "strong again"
     assert run.calls(STRONG) == 2
     assert run.notices[1:] == [f"{STRONG} is available again: switching back from {GEMINI}."]
+
+
+def test_only_a_call_that_succeeds_reports_its_model(tmp_path):
+    run = Run(tmp_path, {STRONG: ["strong", status_error("openrouter_429_rate_limit")], GEMINI: ["gemini"]})
+
+    run.ask()
+    run.ask()
+
+    assert run.answered == [STRONG, GEMINI]
 
 
 def test_a_cooldown_from_an_earlier_run_is_announced_once_and_the_model_not_called(tmp_path):
