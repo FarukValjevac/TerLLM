@@ -33,6 +33,8 @@ GEMINI = ModelId("gemini", "gemini-x")
 OPENROUTER = ModelId("openrouter", "vendor/model:free")
 CTRL_C = "\x03"
 CTRL_D = "\x04"
+BY_GEMINI = f"— {GEMINI}"
+BY_OPENROUTER = f"— {OPENROUTER}"
 
 
 def rate_limited() -> openai.RateLimitError:
@@ -88,7 +90,8 @@ class Chat:
     def type(self, text):
         with create_pipe_input() as pipe:
             pipe.send_text(text)
-            self.session.run(PromptSession(input=pipe, output=DummyOutput()))
+            self.prompt = PromptSession(input=pipe, output=DummyOutput())
+            self.session.run(self.prompt)
 
     @property
     def printed(self):
@@ -100,7 +103,7 @@ def test_a_follow_up_reaches_the_model_with_the_earlier_turns(tmp_path):
 
     chat.type(f"Capital of France?\rHow many people live there?\r{CTRL_D}")
 
-    assert chat.printed == ["Paris.", "About 2 million."]
+    assert chat.printed == ["Paris.", BY_GEMINI, "About 2 million.", BY_GEMINI]
     first, second = chat.models[GEMINI].calls
     assert conversation(first) == [("HumanMessage", "Capital of France?")]
     assert conversation(second) == [
@@ -116,7 +119,7 @@ def test_exit_ends_the_session_and_blank_lines_are_ignored(tmp_path):
 
     chat.type("\r  \rHi\r/exit\rnever asked\r")
 
-    assert chat.printed == ["Hello."]
+    assert chat.printed == ["Hello.", BY_GEMINI]
     assert len(chat.models[GEMINI].calls) == 1
 
 
@@ -125,7 +128,7 @@ def test_ctrl_c_at_the_prompt_clears_the_line_and_keeps_the_session(tmp_path):
 
     chat.type(f"half a question{CTRL_C}Hi\r{CTRL_D}")
 
-    assert chat.printed == ["Hello."]
+    assert chat.printed == ["Hello.", BY_GEMINI]
     [call] = chat.models[GEMINI].calls
     assert conversation(call) == [("HumanMessage", "Hi")]
 
@@ -138,7 +141,7 @@ def test_a_cancelled_answer_returns_to_the_prompt_and_leaves_no_trace(tmp_path, 
 
     chat.type(f"{first}Write a novel\rHow are you?\r{CTRL_D}")
 
-    assert chat.printed == [*(["Hello."] if answered_before else []), "Cancelled.", "Fine."]
+    assert chat.printed == [*(["Hello.", BY_GEMINI] if answered_before else []), "Cancelled.", "Fine.", BY_GEMINI]
     earlier = [("HumanMessage", "Hi"), ("AIMessage", "Hello.")] if answered_before else []
     assert conversation(chat.models[GEMINI].calls[-1]) == [*earlier, ("HumanMessage", "How are you?")]
 
@@ -151,7 +154,41 @@ def test_failover_notices_are_printed_on_their_own_lines_before_the_answer(tmp_p
     assert chat.printed == [
         f"{GEMINI}: rate limited until 09:02:00 UTC. Using {OPENROUTER}.",
         "From OpenRouter.",
+        BY_OPENROUTER,
     ]
+
+
+def test_the_toolbar_shows_auto_and_after_a_failover_the_model_that_answered(tmp_path):
+    replies = {GEMINI: ["From Gemini.", rate_limited()], OPENROUTER: ["From OpenRouter."]}
+    chat = Chat(tmp_path, replies, models=(GEMINI, OPENROUTER))
+    assert chat.session.toolbar() == "model: auto"
+
+    chat.type(f"One\r{CTRL_D}")
+    assert chat.prompt.bottom_toolbar() == f"model: auto, {GEMINI} answered last"
+
+    chat.type(f"Two\r{CTRL_D}")
+    assert chat.prompt.bottom_toolbar() == f"model: auto, {OPENROUTER} answered last"
+    assert chat.printed[-2:] == ["From OpenRouter.", BY_OPENROUTER]
+
+
+def test_the_toolbar_shows_a_pinned_model_until_model_auto(tmp_path):
+    chat = Chat(tmp_path, {OPENROUTER: ["From OpenRouter."]}, models=(GEMINI, OPENROUTER))
+
+    chat.type(f"/model {OPENROUTER}\r{CTRL_D}")
+    assert chat.prompt.bottom_toolbar() == f"model: {OPENROUTER} (pinned)"
+
+    chat.type(f"Hi\r/model auto\r{CTRL_D}")
+    assert chat.prompt.bottom_toolbar() == f"model: auto, {OPENROUTER} answered last"
+
+
+def test_an_unanswered_question_gets_no_marker_and_leaves_the_toolbar(tmp_path):
+    chat = Chat(tmp_path, {GEMINI: ["Hello.", rate_limited()]})
+
+    chat.type(f"Hi\rHi again\r{CTRL_D}")
+
+    assert chat.printed[-1].startswith("No model is available")
+    assert BY_GEMINI not in chat.printed[2:]
+    assert chat.session.toolbar() == f"model: auto, {GEMINI} answered last"
 
 
 def test_no_model_available_is_printed_and_the_session_goes_on(tmp_path):
@@ -164,7 +201,7 @@ def test_no_model_available_is_printed_and_the_session_goes_on(tmp_path):
     notice, error, *rest = chat.printed
     assert notice == f"{GEMINI}: rate limited until 09:02:00 UTC. No other model is available."
     assert error.startswith("No model is available: the first cooldown ends at 09:02:00 UTC")
-    assert rest == ["Back."]
+    assert rest == ["Back.", BY_GEMINI]
     assert conversation(chat.models[GEMINI].calls[-1]) == [("HumanMessage", "Hi again")]
 
 
@@ -176,7 +213,7 @@ def test_a_missing_key_is_printed_and_the_next_turn_tries_again(tmp_path):
     chat.no_key = set()
     chat.type(f"Hi again\r{CTRL_D}")
 
-    assert chat.printed == ["No gemini key.", "Hello."]
+    assert chat.printed == ["No gemini key.", "Hello.", BY_GEMINI]
     [call] = chat.models[GEMINI].calls
     assert conversation(call) == [("HumanMessage", "Hi again")]
 
@@ -200,11 +237,15 @@ def test_a_pinned_model_answers_everything_until_model_auto_brings_failover_back
     assert chat.printed == [
         f"Pinned {OPENROUTER} for this session: /model auto goes back to failover.",
         "From OpenRouter.",
+        BY_OPENROUTER,
         "From OpenRouter.",
+        BY_OPENROUTER,
         "Automatic failover over the models in priority order.",
         "From Gemini.",
+        BY_GEMINI,
         f"{GEMINI}: rate limited until 09:02:00 UTC. Using {OPENROUTER}.",
         "From OpenRouter.",
+        BY_OPENROUTER,
     ]
     assert [conversation(call)[-1] for call in chat.models[GEMINI].calls] == [
         ("HumanMessage", "Three"),
@@ -228,6 +269,7 @@ def test_model_lists_the_models_with_their_status_and_pins_the_pick(tmp_path, pi
         "In use: automatic failover",
         f"Pinned {OPENROUTER} for this session: /model auto goes back to failover.",
         "From OpenRouter.",
+        BY_OPENROUTER,
     ]
     assert chat.models[GEMINI].calls == []
 
@@ -237,7 +279,7 @@ def test_model_with_an_empty_pick_keeps_the_model_in_use(tmp_path):
 
     chat.type(f"/model\r\rHi\r{CTRL_D}")
 
-    assert chat.printed[-2:] == ["In use: automatic failover", "From Gemini."]
+    assert chat.printed[-3:] == ["In use: automatic failover", "From Gemini.", BY_GEMINI]
     assert chat.builds == 1
 
 
@@ -249,7 +291,7 @@ def test_any_valid_id_can_be_pinned_even_one_not_in_the_config(tmp_path):
 
     chat.type(f"/model {OPENROUTER}\rHi\r{CTRL_D}")
 
-    assert chat.printed[-1] == "From OpenRouter."
+    assert chat.printed[-2:] == ["From OpenRouter.", BY_OPENROUTER]
 
 
 def test_a_limit_on_a_pinned_model_is_reported_with_its_reset_time_and_nothing_switches(tmp_path):
@@ -284,7 +326,7 @@ def test_an_unknown_command_or_model_gets_a_short_message_and_the_session_goes_o
 
     chat.type(f"{command}\rHi\r{CTRL_D}")
 
-    assert chat.printed == [message, "Hello."]
+    assert chat.printed == [message, "Hello.", BY_GEMINI]
     [call] = chat.models[GEMINI].calls
     assert conversation(call) == [("HumanMessage", "Hi")]
 
@@ -306,7 +348,7 @@ def test_clear_starts_a_new_conversation(tmp_path):
 
     chat.type(f"Capital of France?\r/clear\rHi\r{CTRL_D}")
 
-    assert chat.printed == ["Paris.", "Started a new conversation.", "Hello."]
+    assert chat.printed == ["Paris.", BY_GEMINI, "Started a new conversation.", "Hello.", BY_GEMINI]
     assert conversation(chat.models[GEMINI].calls[-1]) == [("HumanMessage", "Hi")]
     assert chat.builds == 1
 
@@ -364,7 +406,7 @@ def test_terllm_without_a_command_starts_a_session_and_leaves_with_exit_code_0(t
     result = terminal(f"Hi\r{leave}")
 
     assert result.exit_code == 0
-    assert result.stdout == "Hello.\n"
+    assert result.stdout == f"Hello.\n{BY_GEMINI}\n"
 
 
 def test_models_and_status_in_the_session_print_what_the_commands_print(terminal, tmp_path, monkeypatch):
@@ -410,6 +452,14 @@ def test_a_call_limit_is_a_dimmed_notice_and_the_session_goes_on(tmp_path):
     assert f"\x1b[0;90m{stopped}" in out.getvalue()
     assert "Fine." in out.getvalue()
     assert conversation(chat.models[GEMINI].calls[-1]) == [("HumanMessage", "How are you?")]
+
+
+def test_the_model_that_answered_is_a_dimmed_line_after_the_answer(tmp_path):
+    chat = Chat(tmp_path, {GEMINI: ["Hello."]}, terminal=True)
+
+    chat.type(f"Hi\r{CTRL_D}")
+
+    assert f"\x1b[0;90m{BY_GEMINI}\x1b[0m" in chat.out.getvalue()
 
 
 def test_notices_are_dimmed_on_a_terminal(tmp_path):
