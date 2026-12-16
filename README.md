@@ -58,15 +58,25 @@ The files that make this work are short enough to copy into your own projects:
 
 ## Status
 
-Early: `terllm key` stores your keys, and this README describes only what works. The agent itself is being built; the
-goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories are
-[issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22).
+Early: keys, config, failover and `terllm ask` work; the agent has no tools yet, so it cannot read your code. This
+README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
+are [issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22).
+
+```sh
+terllm key set openrouter                     # or export OPENROUTER_API_KEY / GEMINI_API_KEY
+terllm ask "What does a Python walrus operator do?" > answer.txt
+terllm ask < question.txt                     # without an argument, or with -, the question comes from stdin
+```
+
+The answer goes to stdout and notices about models switching go to stderr, so `answer.txt` holds only the answer.
+`ask` exits with 0 when it answered, 1 when no key is set or the config is invalid, 2 when the question is empty and
+3 when no model is available right now (the message says until when).
 
 ## What it will do
 
 | Command | What it does | Version |
 | --- | --- | --- |
-| `terllm ask "<question>"` | The agent reads and searches the current folder and answers, failing over between models as limits are hit. | v1 |
+| `terllm ask "<question>"` | The agent reads and searches the current folder and answers, failing over between models as limits are hit. Answers and fails over now; reading the folder comes with US-06. | v1 |
 | `terllm status` | Each model, whether it is limited and until when, and today's usage. | v1 |
 | `terllm models` | The free models your keys give you access to. | v1 |
 | `terllm agent` | An interactive session where the agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |

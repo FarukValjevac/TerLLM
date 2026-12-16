@@ -1,10 +1,16 @@
 import traceback
+from datetime import UTC, datetime
 from importlib.metadata import version
 from typing import Annotated
 
 import typer
 
-from terllm import keys
+from terllm import agent, keys
+from terllm.catalog import load_catalog
+from terllm.config import ConfigError, load_config
+from terllm.middleware import NoModelAvailable
+from terllm.models import chat_model, http_client
+from terllm.state import State
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
 
@@ -32,6 +38,47 @@ def main(
     ] = False,
 ) -> None:
     """A coding agent in your terminal that runs on free LLM tiers."""
+
+
+def _clock() -> datetime:
+    return datetime.now(UTC)
+
+
+def _notify(line: str) -> None:
+    typer.echo(line, err=True)
+
+
+@app.command()
+def ask(
+    prompt: Annotated[str | None, typer.Argument(help="The question; read from stdin when missing or '-'.")] = None,
+) -> None:
+    """Ask the agent a question. The answer goes to stdout, notices about models to stderr.
+
+    Exit codes: 0 answered, 1 no key or an invalid config, 2 no question, 3 no model available right now.
+    """
+    if prompt is None or prompt == "-":
+        prompt = typer.get_text_stream("stdin").read()
+    if not prompt.strip():
+        raise typer.BadParameter("The question is empty.", param_hint="PROMPT")
+    try:
+        models = load_config().models()
+        with http_client() as client:
+            answer = agent.ask(
+                prompt,
+                models,
+                lambda model: chat_model(model, client),
+                State(),
+                load_catalog(client, _clock()),
+                _clock,
+                _notify,
+            )
+    except (ConfigError, keys.KeysError) as error:
+        typer.echo(error, err=True)
+        raise typer.Exit(1) from None
+    except NoModelAvailable as error:
+        typer.echo(error, err=True)
+        raise typer.Exit(3) from None
+    typer.echo(answer)
 
 
 key_app = typer.Typer(no_args_is_help=True, help="Store or remove API keys in the OS keychain.")

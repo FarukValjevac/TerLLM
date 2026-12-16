@@ -181,6 +181,7 @@ class FreeTierFailover(AgentMiddleware):
 
     def _once(self, notices: list[str], notice: str) -> None:
         """Add a notice about a model that was not even tried, unless this run already sent it."""
+        notice = notice.rstrip(".")  # the notices are joined and end with ". Using ..."
         if notice not in self._noticed:
             self._noticed.add(notice)
             notices.append(notice)

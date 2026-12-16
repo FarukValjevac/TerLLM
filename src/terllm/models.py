@@ -29,6 +29,11 @@ BASE_URLS = {
 TIMEOUT = 120.0
 
 
+def http_client() -> httpx2.Client:
+    """The HTTP client of one run, shared by the catalogue and every chat model."""
+    return httpx2.Client()
+
+
 def chat_model(model: ModelId, http_client: httpx2.Client | None = None) -> ChatOpenAI:
     """The chat model for `model`; raises `KeysError` when its provider has no key.
 

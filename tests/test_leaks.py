@@ -1,14 +1,16 @@
 """No command may write a key to stdout, stderr, an exception or a file it writes.
 
-Covered today: `key set` and `key remove`. `ask` (US-04), `status` and `models` (US-05) join with one row each in
-INVOCATIONS: a command missing from it fails `test_every_command_is_in_the_leak_table`. The config and state folders
-both point at one temporary folder, and every file in it is scanned.
+Covered today: `key set`, `key remove` and `ask`. `status` and `models` (US-05) join with one row each in
+INVOCATIONS: a command missing from it fails `test_every_command_is_in_the_leak_table`. The config, state and cache
+folders all point at one temporary folder, and every file in it is scanned. Every HTTP request of a command is
+answered offline: a model call with a 401 whose body echoes the key it was sent, anything else with a 404.
 """
 
 import sys
 import traceback
 from datetime import UTC, datetime, timedelta
 
+import httpx2
 import platformdirs
 import pytest
 import typer
@@ -29,6 +31,7 @@ FAKE_KEYS = (KEYCHAIN_KEY, ENV_KEY, TYPED_KEY)
 INVOCATIONS = {
     ("key", "set"): [(["key", "set", "gemini"], f"{TYPED_KEY}\n"), (["key", "set", "openai"], f"{TYPED_KEY}\n")],
     ("key", "remove"): [(["key", "remove", "gemini"], None), (["key", "remove", "openrouter"], None)],
+    ("ask",): [(["ask", "Where is main?"], None), (["ask"], "Where is main?\n")],
 }
 
 
@@ -46,7 +49,21 @@ def test_every_command_is_in_the_leak_table():
 def user_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(platformdirs, "user_config_path", lambda *args, **kwargs: tmp_path)
     monkeypatch.setattr(platformdirs, "user_state_path", lambda *args, **kwargs: tmp_path)
+    monkeypatch.setattr(platformdirs, "user_cache_path", lambda *args, **kwargs: tmp_path)
     return tmp_path
+
+
+def _echo_the_key(request):
+    if not request.url.path.endswith("/chat/completions"):
+        return httpx2.Response(404)
+    sent = request.headers["authorization"]
+    body = {"error": {"code": 401, "message": f"Invalid key {sent.removeprefix('Bearer ')} in '{sent}'"}}
+    return httpx2.Response(401, json=body, headers={"x-echo": sent})
+
+
+@pytest.fixture
+def echo_server(monkeypatch):
+    monkeypatch.setattr(cli, "http_client", lambda: httpx2.Client(transport=httpx2.MockTransport(_echo_the_key)))
 
 
 def _files(folder):
@@ -58,10 +75,12 @@ def _files(folder):
     [invocation for invocations in INVOCATIONS.values() for invocation in invocations]
     + [([*path, "--help"], None) for path in INVOCATIONS],
 )
-def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_dir):
+def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_dir, echo_server):
     memory_keyring.set_password("terllm", "gemini", KEYCHAIN_KEY)
     monkeypatch.setenv("OPENROUTER_API_KEY", ENV_KEY)
     result = CliRunner().invoke(cli.app, args, input=stdin)
+    if args[0] == "ask" and "--help" not in args:
+        assert result.exit_code == 3, "the ask row must reach the refused-key path, where the key is echoed"
     exception = "".join(traceback.format_exception(result.exception)) if result.exception else ""
     files = _files(user_dir)
     for key in FAKE_KEYS:
