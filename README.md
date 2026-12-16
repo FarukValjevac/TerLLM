@@ -17,7 +17,7 @@ that practises harness engineering on two levels:
 
 | | The agent harness | The development harness |
 | --- | --- | --- |
-| Wraps | a model, to turn it into a coding agent | coding agents and people, so they can build one codebase together |
+| Wraps | a model, to turn it into a coding agent | coding agents, so what they build can be trusted |
 | Made of | tools, middleware (failover, retries, call limits, approval), instructions, state | `AGENTS.md`, agent roles, `/story`, CI, branch protection, `LEARNINGS.md` |
 | Built with | LangChain and LangGraph | Claude Code and GitHub |
 | Here it is | the product | how the product is built |
@@ -26,9 +26,8 @@ The centrepiece of the agent harness is `FreeTierFailover`, a LangChain middlewa
 reads each provider's rate-limit signals, puts a limited model on cooldown until its reset time and brings it back
 afterwards. LangChain's own fallback middleware switches models but has no cooldowns, reset times or switch-back.
 
-The project is built by a remote, asynchronous team. Nobody needs to be online at the same time: work is split into
-small stories, every sub-issue is one branch and one pull request, and the conversation happens in issues and reviews.
-It is a proof of concept: the aim is to learn together and to end up with a tool worth using, not a polished product.
+It is a proof of concept: the aim is to learn harness engineering and to end up with a tool worth using, not a
+polished product.
 
 ## How this repository is built
 
@@ -101,14 +100,8 @@ command line, keys and state. `pytest` with fake chat models and `respx`, so no 
 
 ## Contributing
 
-Everyone is welcome, especially if you want to learn harness engineering, LangChain or working with coding agents.
-You don't need an API key: everything is tested offline.
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md), then pick an issue labelled
-[good first issue](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22)
-or [contributions welcome](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22contributions%20welcome%22).
-Have an idea for a story, or for the harness itself? [Open an issue](https://github.com/FarukValjevac/TerLLM/issues/new/choose)
-and pick a form. Security problems are reported privately, as [SECURITY.md](SECURITY.md) describes.
+Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) explains how. No API key is needed: everything
+is tested offline. Security problems are reported privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Related
 
