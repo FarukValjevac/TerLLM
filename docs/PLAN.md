@@ -105,8 +105,9 @@ One module per concern, and one way to do each thing. A module does not reach in
 
 ## Out of scope for v1
 
-Edits and shell commands (v2), `terllm serve`, evals and a ranking file, paid providers, streaming, and Windows (no
-package, no CI job).
+`terllm serve`, evals and a ranking file, paid providers, streaming, and Windows (no package, no CI job). Edits and
+shell commands belong to US-07 (v2) and are built alongside: the tools exist behind approval, the session turns them
+on with #29, `ask` never gets them, and v1 is done without them.
 
 ## Open points
 
