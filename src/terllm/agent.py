@@ -82,8 +82,7 @@ def build_agent(
 
     With a `checkpointer`, the agent keeps each thread's conversation in it; `refused` is passed to
     `FreeTierFailover`, so the providers that refused their key stay skipped, and so is `answered`, which receives the
-    model of each model call that succeeded. Raises `KeysError` when no provider in
-    `models` has a key.
+    model of each model call that succeeded. Raises `KeysError` when no provider in `models` has a key.
     """
     return create_agent(
         model=_first_with_key(models, chat_model),
