@@ -118,8 +118,17 @@ version): the version in `pyproject.toml`, `uv.lock` and `.release-please-manife
 checks that the three versions agree. That is why pull request titles need a prefix: they become the changelog.
 
 The maintainer merges the release pull request when a release is worth it; that creates the tag `vX.Y.Z` and a draft
-GitHub release. Publishing the draft is the go for PyPI and Homebrew (#32, #33). Agents never merge the release pull
+GitHub release. Publishing the draft is the go for PyPI and, with #33, Homebrew. Agents never merge the release pull
 request, publish a release or push a tag.
+
+Publishing the draft starts `release.yml`. It stops when the tag is not `v` plus the `version` in `pyproject.toml`,
+runs the tests and builds with `uv build`. The `pypi` environment then waits for the maintainer's approval and
+publishes with PyPI trusted publishing: no token is stored anywhere. Last, `uvx terllm@<version> --version` must work
+on Linux and macOS; it retries for five minutes while PyPI's index catches up. If a run fails before publishing, fix
+it and run `release.yml` by hand on the tag (Actions, "Run workflow", use workflow from: the tag).
+
+Once, before the first release: on pypi.org, add a pending trusted publisher for the project `terllm` with owner
+`FarukValjevac`, repository `TerLLM`, workflow `release.yml` and environment `pypi`.
 
 ## Reporting issues
 
