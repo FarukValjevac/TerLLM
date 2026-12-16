@@ -28,3 +28,15 @@ def test_a_crash_mid_write_keeps_the_old_file_and_removes_the_temp_file(tmp_path
 
     assert path.read_text(encoding="utf-8") == '{"old": 1}'
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_a_replaced_file_keeps_its_permissions_and_a_new_one_is_private(tmp_path):
+    script = tmp_path / "run.sh"
+    script.write_text("echo old\n")
+    script.chmod(0o755)
+
+    write_atomic(script, "echo new\n")
+    write_atomic(tmp_path / "state.json", "{}")
+
+    assert script.stat().st_mode & 0o777 == 0o755
+    assert (tmp_path / "state.json").stat().st_mode & 0o777 == 0o600
