@@ -94,7 +94,7 @@ One module per concern, and one way to do each thing. A module does not reach in
 | `catalog.py` | The models.dev catalogue and its daily cache. |
 | `files.py` | The one atomic file write (temporary file, then rename) that the cache and the state file use. |
 | `state.py` | Cooldowns and usage: atomic writes under a file lock, provider day boundaries. |
-| `models.py` | The only module with base URLs: one `ChatOpenAI` per provider model. |
+| `models.py` | The only module with base URLs: one `ChatOpenAI` per provider model, and each provider's model list. |
 | `middleware.py` | `FreeTierFailover` and any other middleware of our own. |
 | `tools.py` | Every tool the agent can call. |
 | `agent.py` | `create_agent` with its model, tools, middleware and instructions. |
