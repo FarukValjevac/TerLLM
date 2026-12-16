@@ -14,10 +14,12 @@ model list becomes that one model, so a limit on it is reported instead of switc
 the priority order with failover. Any valid `provider/model` ID can be pinned, also one not in the config.
 
 The agent can edit files and run commands in the folder `root`, each only after a yes: before a change, the session
-shows it (an edit as its path and a short diff, a command with the folder it runs in, both redacted and cut to
-`MAX_SHOWN` lines) and asks. Only `y` or `yes` approves; anything else, Enter, Ctrl-C or Ctrl-D refuses that one
-change, the agent hears so and the turn goes on: Ctrl-C while the agent works cancels it. A cancelled turn is rolled
-back like any other, but the changes already made to files stay.
+shows it and asks. A command is shown in full with the folder it runs in; an edit as its path and a diff of at most
+`MAX_SHOWN` lines of `MAX_SHOWN_CHARS` characters, every cut marked and counted in the question, where `a` shows the
+whole diff. Everything shown is redacted and its control characters escaped, so it cannot fake lines on the
+terminal. Only `y` or `yes` approves; anything else, Enter, Ctrl-C or Ctrl-D refuses that one change, the agent hears
+so and the turn goes on: Ctrl-C while the agent works cancels it. A cancelled turn is rolled back like any other, but
+the changes already made to files stay.
 
 Answers and command output are printed when they are finished; notices are printed dimmed as they come, on lines of
 their own. Each answer is followed by a dimmed line naming the model that gave it, and the bottom toolbar shows the
@@ -51,7 +53,7 @@ from terllm.state import ModelStatus
 PROMPT = "> "
 PICK_PROMPT = "Model (number, ID or auto; Enter keeps it): "
 AUTO = "auto"
-QUESTIONS = {"edit_file": "Apply? [y/N] ", "shell": "Run? [y/N] "}
+QUESTIONS = {"edit_file": "Apply?", "shell": "Run?"}
 MAX_SHOWN = 20
 MAX_SHOWN_CHARS = 200
 COMMANDS = {
@@ -225,27 +227,51 @@ class Session:
         for action in actions:
             # The model's arguments are not checked before the tool runs: any may be missing or of another type.
             name, args = action["name"], {key: str(value) for key, value in action["args"].items()}
+            hidden, full = "", []
             if name == "edit_file":
-                self._print(redact(f"Edit {args.get('path', '')}:"))
-                old, new = args.get("old", "").splitlines(), args.get("new", "").splitlines()
-                diff = list(unified_diff(old, new, lineterm=""))[2:]
-                self._show([line for line in diff if not line.startswith("@@")])
+                self._print(f"Edit {_shown(args.get('path', ''))}:")
+                old, new = _lines(args.get("old", "")), _lines(args.get("new", ""))
+                diff = [
+                    f"  {_shown(line)}" for line in list(unified_diff(old, new, lineterm=""))[2:] if line[:2] != "@@"
+                ]
+                hidden = self._show_cut(diff)
+                full = diff if hidden else []
             else:
-                self._print(f"Run in {self._root}:")
-                self._show(args.get("command", "").splitlines())
-            try:
-                reply = prompt.prompt(QUESTIONS[name])
-            except (KeyboardInterrupt, EOFError):
-                reply = ""
-            decisions.append(reply.strip().lower() in ("y", "yes"))
+                self._print(f"Run in {_shown(str(self._root))}:")
+                for line in _lines(args.get("command", "")):
+                    self._print(f"  {_shown(line)}")
+            if hidden:
+                reply = self._ask(prompt, f"{QUESTIONS[name]} ({hidden}; a shows all) [y/N/a] ")
+            else:
+                reply = self._ask(prompt, f"{QUESTIONS[name]} [y/N] ")
+            if full and reply in ("a", "all"):
+                for line in full:
+                    self._print(line)
+                reply = self._ask(prompt, f"{QUESTIONS[name]} [y/N] ")
+            decisions.append(reply in ("y", "yes"))
         return decisions
 
-    def _show(self, lines: list[str]) -> None:
-        """Print `lines` redacted, at most `MAX_SHOWN` of them, each cut after `MAX_SHOWN_CHARS` characters."""
+    def _show_cut(self, lines: list[str]) -> str:
+        """Print at most `MAX_SHOWN` of `lines`, each cut after `MAX_SHOWN_CHARS` characters and marked `…`; returns
+        what was left out, or an empty text when nothing was."""
+        cut = 0
         for line in lines[:MAX_SHOWN]:
-            self._print(f"  {redact(line)[:MAX_SHOWN_CHARS]}")
-        if len(lines) > MAX_SHOWN:
-            self._print(f"  ... {len(lines) - MAX_SHOWN} more lines")
+            if len(line) > MAX_SHOWN_CHARS:
+                cut += 1
+                line = f"{line[:MAX_SHOWN_CHARS]}…"
+            self._print(line)
+        more = len(lines) - MAX_SHOWN
+        if more > 0:
+            self._print(f"  ... {more} more lines")
+        hidden = [f"{more} more lines" if more > 0 else "", f"{cut} cut short" if cut else ""]
+        return ", ".join(part for part in hidden if part)
+
+    def _ask(self, prompt: PromptSession, question: str) -> str:
+        """The reply to `question`, lowercased; Ctrl-C and Ctrl-D reply nothing."""
+        try:
+            return prompt.prompt(question).strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            return ""
 
     def _answered(self, model: ModelId) -> None:
         self._answered_by = model
@@ -273,3 +299,14 @@ class _Completer(Completer):
             yield from self._ids.get_completions(Document(text.removeprefix("/model ").lstrip()), complete_event)
         elif " " not in text:
             yield from self._commands.get_completions(document, complete_event)
+
+
+def _shown(text: str) -> str:
+    """`text` redacted, with every character that is not printable escaped (`\\x1b`, `\\r`, `\\n`), so it cannot move
+    the cursor, change colours or fake a line on the terminal; tabs stay."""
+    return "".join(c if c.isprintable() or c == "\t" else repr(c)[1:-1] for c in redact(text))
+
+
+def _lines(text: str) -> list[str]:
+    """The lines of `text`, split at newlines only, so a carriage return stays in its line to be shown escaped."""
+    return text.removesuffix("\n").split("\n") if text else []
