@@ -1270,6 +1270,7 @@ dependencies = [
     { name = "openai" },
     { name = "platformdirs" },
     { name = "prompt-toolkit" },
+    { name = "pydantic" },
     { name = "typer" },
 ]
 
@@ -1291,6 +1292,7 @@ requires-dist = [
     { name = "openai", specifier = ">=3.71.0" },
     { name = "platformdirs", specifier = ">=4.15.0" },
     { name = "prompt-toolkit", specifier = ">=3.0.53" },
+    { name = "pydantic", specifier = ">=2.14.4" },
     { name = "typer", specifier = ">=0.20" },
 ]
 
