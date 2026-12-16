@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from terllm import files
@@ -30,13 +32,18 @@ def test_a_crash_mid_write_keeps_the_old_file_and_removes_the_temp_file(tmp_path
     assert list(tmp_path.iterdir()) == [path]
 
 
-def test_a_replaced_file_keeps_its_permissions_and_a_new_one_is_private(tmp_path):
+def test_a_replaced_file_keeps_its_permissions_and_a_new_one_gets_the_usual_ones(tmp_path, monkeypatch):
+    monkeypatch.setattr(files, "_UMASK", 0o027)
     script = tmp_path / "run.sh"
     script.write_text("echo old\n")
-    script.chmod(0o755)
+    script.chmod(0o700)
 
     write_atomic(script, "echo new\n")
-    write_atomic(tmp_path / "state.json", "{}")
+    write_atomic(tmp_path / "new.txt", "new\n")
 
-    assert script.stat().st_mode & 0o777 == 0o755
-    assert (tmp_path / "state.json").stat().st_mode & 0o777 == 0o600
+    assert script.stat().st_mode & 0o777 == 0o700
+    assert (tmp_path / "new.txt").stat().st_mode & 0o777 == 0o640
+
+
+def test_the_umask_is_read_without_changing_it():
+    assert os.umask(files._UMASK) == files._UMASK
