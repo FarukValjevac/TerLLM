@@ -34,11 +34,11 @@ going back to a stronger model is announced too. When no model is left, `NoModel
 cooldown ends, which provider refused its key and why the other models do not fit the request.
 
 One instance serves one run, which is the life of one agent: one `terllm ask`, or a whole session until the session
-builds its agent again. It keeps the providers that refused their key, the notices already sent and the model used
-last across the turns of a session, so a session does not try a refused key again on every question, does not repeat
-that a model is cooling down, and says when it switches back. It opens no HTTP client and no file itself; it gets
-the models, the state, the catalogue and the clock. Only the sync `wrap_model_call` exists, because the CLI calls
-`invoke` (no streaming in v1).
+builds its agent again. It keeps the notices already sent and the model used last across the turns of a session, so
+a session does not repeat that a model is cooling down, and says when it switches back. The providers that refused
+their key are kept in `refused`, which a session passes to each agent it builds, so a refused key is not tried again
+until TerLLM starts again. It opens no HTTP client and no file itself; it gets the models, the state, the catalogue
+and the clock. Only the sync `wrap_model_call` exists, because the CLI calls `invoke` (no streaming in v1).
 """
 
 from collections.abc import Callable, Sequence
@@ -106,7 +106,8 @@ class FreeTierFailover(AgentMiddleware):
 
     `models` is the priority order, strongest first. `chat_model` builds the chat model of one of them (it may raise
     `KeysError` when its provider has no key); each is built once, when first needed. `clock` returns the current
-    timezone-aware time. `notify` receives one line per switch.
+    timezone-aware time. `notify` receives one line per switch. `refused` maps each provider that refused its key to
+    why; it is updated in place, so a later instance given the same dict skips them too.
     """
 
     def __init__(
@@ -117,6 +118,7 @@ class FreeTierFailover(AgentMiddleware):
         catalog: Catalog,
         clock: Callable[[], datetime],
         notify: Callable[[str], None],
+        refused: dict[str, str] | None = None,
     ) -> None:
         super().__init__()
         self.models = list(models)
@@ -126,7 +128,7 @@ class FreeTierFailover(AgentMiddleware):
         self._clock = clock
         self._notify = notify
         self._built: dict[ModelId, BaseChatModel] = {}
-        self._refused: dict[str, str] = {}
+        self._refused = {} if refused is None else refused
         self._noticed: set[str] = set()
         self._last_used: ModelId | None = None
         self._state_broken = False

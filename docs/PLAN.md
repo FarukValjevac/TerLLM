@@ -98,6 +98,7 @@ One module per concern, and one way to do each thing. A module does not reach in
 | `state.py` | Cooldowns and usage: atomic writes under a file lock, provider day boundaries. |
 | `models.py` | The only module with base URLs: one `ChatOpenAI` per provider model, and each provider's model list. |
 | `middleware.py` | `FreeTierFailover` and any other middleware of our own. |
+| `report.py` | What `terllm models` and `terllm status` show, as text or JSON, for the commands and the session. |
 | `tools.py` | Every tool the agent can call. |
 | `agent.py` | `create_agent` with its model, tools, middleware and instructions. |
 | `session.py` | The interactive session: the prompt loop, its conversation on a checkpointer thread, and its output. |

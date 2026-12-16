@@ -58,8 +58,8 @@ The files that make this work are short enough to copy into your own projects:
 
 ## Status
 
-Early: keys, config, failover, `terllm ask`, `terllm status`, `terllm models` and the session (`terllm`) work, and the
-agent reads and searches your code. This README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
+Early: keys, config, failover, `terllm ask`, `terllm status`, `terllm models` and the session (`terllm`) with its
+slash commands work, and the agent reads and searches your code. This README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
 are [issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22).
 
 ```sh
@@ -86,6 +86,20 @@ the conversation until you leave it. Tool lines and notices about models switchi
 the answer being written and returns to the prompt, as if the question had not been asked; Ctrl-D or `/exit` leaves.
 Without a terminal (stdin piped or redirected), `terllm` prints its help.
 
+A line starting with `/` is a command for the session, never a question; Tab completes the commands and model IDs:
+
+| Command | What it does |
+| --- | --- |
+| `/model` | Lists your models in priority order with their status; pick one by number or ID to pin it for this session. |
+| `/model <id>` | Pins a model directly: any `provider/model` ID, also one not in your config. |
+| `/model auto` | Goes back to your priority order with failover. |
+| `/models`, `/status` | Show what `terllm models` and `terllm status` show. |
+| `/clear` | Starts a new conversation. |
+| `/help`, `/exit` | List the commands; leave. |
+
+A pinned model that hits a limit is not switched: the session says which limit and until when, and suggests
+`/model auto`.
+
 `terllm status` shows each model in your priority order: available or limited, until when in your local time (marked
 "(estimated)" when the provider gave no reset time), why it is limited, and the requests sent today (Gemini's day
 starts at midnight Pacific, OpenRouter's at midnight UTC). It reads only your config and the state file: no network,
@@ -106,7 +120,7 @@ least one provider listed its models, 1 otherwise.
 | `terllm ask "<question>"` | The agent reads and searches the current folder and answers, failing over between models as limits are hit. Works now. | v1 |
 | `terllm status` | Each model, whether it is limited and until when, and today's usage. Works now. | v1 |
 | `terllm models` | The models your keys give you access to: OpenRouter's `:free` ones and every model your Gemini key sees. Works now. | v1 |
-| `terllm` | An interactive session that remembers the conversation; `/model` picks or pins a model, `/status`, `/models`, `/clear`, `/help` and `/exit` do what they say. The session and `/exit` work now. | v1 |
+| `terllm` | An interactive session that remembers the conversation; `/model` picks or pins a model, `/status`, `/models`, `/clear`, `/help` and `/exit` do what they say. Works now. | v1 |
 | (in the session) | The agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |
 | `terllm key set <provider>` / `terllm key remove <provider>` | Store or remove a Gemini or OpenRouter key in the OS keychain; `GEMINI_API_KEY` and `OPENROUTER_API_KEY` work too. Works now. | v1 |
 

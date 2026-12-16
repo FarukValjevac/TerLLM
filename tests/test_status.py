@@ -6,7 +6,7 @@ import platformdirs
 import pytest
 from typer.testing import CliRunner
 
-from terllm import cli
+from terllm import cli, report
 from terllm.cli import app
 
 runner = CliRunner()
@@ -49,7 +49,7 @@ def folder(tmp_path, monkeypatch):
 
 def status(monkeypatch, now, *args, zone=None):
     monkeypatch.setattr(cli, "_clock", lambda: now)
-    monkeypatch.setattr(cli, "_local_zone", lambda: zone)
+    monkeypatch.setattr(report, "local_zone", lambda: zone)
     return runner.invoke(app, ["status", *args])
 
 
