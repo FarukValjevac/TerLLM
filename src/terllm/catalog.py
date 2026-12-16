@@ -9,8 +9,6 @@ treated as no cache. A cache that cannot be written is skipped. Only the provide
 
 import contextlib
 import json
-import os
-import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +17,7 @@ import httpx
 import platformdirs
 
 from terllm.config import ModelId
+from terllm.files import write_atomic
 
 URL = "https://models.dev/api.json"
 PROVIDERS = {"gemini": "google", "openrouter": "openrouter"}
@@ -76,18 +75,6 @@ def _read_cache(path: Path) -> tuple[datetime, dict] | None:
     return fetched_at, data
 
 
-def _write_cache(path: Path, fetched_at: datetime, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            json.dump({"fetched_at": fetched_at.isoformat(), "data": data}, file)
-        os.replace(temp, path)
-    except OSError:
-        os.unlink(temp)
-        raise
-
-
 def load_catalog(client: httpx.Client, now: datetime, path: Path | None = None) -> Catalog:
     """The catalogue, from the cache when it was fetched on today's UTC date, otherwise from models.dev.
 
@@ -107,5 +94,5 @@ def load_catalog(client: httpx.Client, now: datetime, path: Path | None = None) 
         return Catalog(cached[1] if cached else {})
     data = {key: data[key] for key in PROVIDERS.values() if key in data}
     with contextlib.suppress(OSError):
-        _write_cache(path, now, data)
+        write_atomic(path, json.dumps({"fetched_at": now.isoformat(), "data": data}))
     return Catalog(data)
