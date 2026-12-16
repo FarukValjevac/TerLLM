@@ -126,7 +126,7 @@ class State:
             data = self._read()
             yield data
             data.prune(now)
-            write_atomic(self.path, data.dumps())
+            write_atomic(self.path, data.dumps(), private=True)
 
     def record_failure(self, model: ModelId, failure: Failure, now: datetime) -> None:
         """Keep the failure's cooldown; a failure without a cooldown time changes nothing."""

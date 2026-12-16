@@ -36,6 +36,7 @@ def test_fetches_the_catalogue_and_caches_only_terllm_providers(serve, path):
     assert catalog.lookup(HYDROGEN) == ModelInfo(1048576, 65536, True)
     assert json.loads(path.read_text(encoding="utf-8")) == {"fetched_at": MORNING.isoformat(), "data": CATALOGUE}
     assert [p.name for p in path.parent.iterdir()] == [path.name]
+    assert path.stat().st_mode & 0o777 == 0o600
 
 
 def test_a_second_call_on_the_same_utc_day_reads_the_cache(serve, path):

@@ -47,3 +47,14 @@ def test_a_replaced_file_keeps_its_permissions_and_a_new_one_gets_the_usual_ones
 
 def test_the_umask_is_read_without_changing_it():
     assert os.umask(files._UMASK) == files._UMASK
+
+
+def test_a_private_file_is_readable_by_its_owner_only_even_when_it_was_not(tmp_path):
+    path = tmp_path / "state.json"
+    write_atomic(path, "{}", private=True)
+    assert path.stat().st_mode & 0o777 == 0o600
+
+    path.chmod(0o644)
+    write_atomic(path, "{}", private=True)
+
+    assert path.stat().st_mode & 0o777 == 0o600
