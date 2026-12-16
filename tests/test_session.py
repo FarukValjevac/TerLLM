@@ -797,3 +797,12 @@ def test_a_change_is_asked_for_and_made_in_a_turn_after_a_cancelled_one(tmp_path
         ("AIMessage", ""),
         ("ToolMessage", "Edited notes.txt."),
     ]
+
+
+def test_an_unknown_command_is_shown_escaped(tmp_path):
+    chat = Chat(tmp_path, {})
+
+    chat.type(f"/nope\u202e\r{CTRL_D}")
+
+    assert "Unknown command /nope\\u202e: /help lists the commands." in chat.printed
+    assert not any("\u202e" in line for line in chat.printed)

@@ -146,7 +146,7 @@ class Session:
             case "/help":
                 self._print(report.table([("COMMAND", "WHAT IT DOES"), *COMMANDS.items()]))
             case _:
-                self._print(f"Unknown command {name}: /help lists the commands.")
+                self._print(shown(f"Unknown command {name}: /help lists the commands."))
         return True
 
     def _model(self, argument: str, prompt: PromptSession) -> None:
@@ -154,7 +154,7 @@ class Session:
             rows = report.status_rows(self._statuses(self._priority))
             numbered = [("#", *rows[0])] + [(str(number), *row) for number, row in enumerate(rows[1:], 1)]
             self._print(report.table(numbered))
-            self._print(f"In use: {self._pinned} (pinned)" if self._pinned else "In use: automatic failover")
+            self._print(shown(f"In use: {self._pinned} (pinned)") if self._pinned else "In use: automatic failover")
             try:
                 argument = prompt.prompt(PICK_PROMPT, completer=self._ids).strip()
             except (KeyboardInterrupt, EOFError):
