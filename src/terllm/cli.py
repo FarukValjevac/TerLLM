@@ -1,5 +1,6 @@
+import json
 import traceback
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from importlib.metadata import version
 from typing import Annotated
 
@@ -10,7 +11,7 @@ from terllm.catalog import load_catalog
 from terllm.config import ConfigError, load_config
 from terllm.middleware import NoModelAvailable
 from terllm.models import chat_model, http_client
-from terllm.state import State
+from terllm.state import ModelStatus, State
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
 
@@ -108,3 +109,58 @@ def key_remove(provider: str) -> None:
         typer.echo(error, err=True)
         raise typer.Exit(1) from None
     typer.echo(f"Removed the {provider} key from the OS keychain.")
+
+
+def _local_zone() -> tzinfo | None:
+    """The zone `status` shows times in; None is the system's local zone."""
+    return None
+
+
+def _until(status: ModelStatus) -> str:
+    if status.cooldown is None:
+        return "-"
+    until = status.cooldown.until.astimezone(_local_zone())
+    return f"{until:%Y-%m-%d %H:%M:%S %Z}" + (" (estimated)" if status.cooldown.is_estimate else "")
+
+
+def _status_json(status: ModelStatus) -> dict[str, object]:
+    cooldown = status.cooldown
+    return {
+        "model": str(status.model),
+        "available": cooldown is None,
+        "until": cooldown.until.astimezone(UTC).isoformat() if cooldown else None,
+        "is_estimate": cooldown.is_estimate if cooldown else None,
+        "failure": str(cooldown.kind) if cooldown else None,
+        "requests_today": status.requests_today,
+    }
+
+
+@app.command()
+def status(
+    as_json: Annotated[bool, typer.Option("--json", help="Print the same data as JSON, times in UTC.")] = False,
+) -> None:
+    """Show each model in priority order: available or limited, until when in local time, and requests today.
+
+    Reads the config and the state file only: no network, no writes.
+    """
+    try:
+        statuses = State().status(load_config().models(), _clock())
+    except ConfigError as error:
+        typer.echo(error, err=True)
+        raise typer.Exit(1) from None
+    if as_json:
+        typer.echo(json.dumps([_status_json(s) for s in statuses], indent=2))
+        return
+    rows = [("MODEL", "STATUS", "UNTIL", "FAILURE", "REQUESTS TODAY")] + [
+        (
+            str(s.model),
+            "available" if s.cooldown is None else "limited",
+            _until(s),
+            str(s.cooldown.kind) if s.cooldown else "-",
+            str(s.requests_today),
+        )
+        for s in statuses
+    ]
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    for row in rows:
+        typer.echo("  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip())

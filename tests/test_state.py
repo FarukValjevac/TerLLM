@@ -8,7 +8,7 @@ import pytest
 
 from terllm.config import ModelId
 from terllm.limits import Failure, FailureKind
-from terllm.state import Cooldown, State, provider_day, state_path
+from terllm.state import Cooldown, ModelStatus, State, provider_day, state_path
 
 NOW = datetime(2026, 12, 14, 12, 0, 0, tzinfo=UTC)
 SECOND = timedelta(seconds=1)
@@ -94,6 +94,22 @@ def test_counts_requests_per_model(path):
     assert state.usage(HYDROGEN, NOW) == 3
     assert state.usage(GLM, NOW) == 1
     assert state.usage(FLASH, NOW) == 0
+
+
+def test_status_gives_each_models_cooldown_and_usage_in_order_without_writing(path):
+    state = State(path)
+    state.record_failure(HYDROGEN, rate_limited(NOW + SECOND, is_estimate=True), NOW)
+    state.record_request(HYDROGEN, NOW)
+    state.record_request(GLM, NOW)
+    written = (path.read_bytes(), path.stat().st_mtime_ns)
+
+    assert state.status([GLM, HYDROGEN, FLASH], NOW) == [
+        ModelStatus(GLM, None, 1),
+        ModelStatus(HYDROGEN, Cooldown(FailureKind.RATE_LIMITED, NOW + SECOND, True), 1),
+        ModelStatus(FLASH, None, 0),
+    ]
+    assert state.status([HYDROGEN], NOW + SECOND) == [ModelStatus(HYDROGEN, None, 1)]
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == written
 
 
 # Gemini's day starts at midnight Pacific: 08:00 UTC in winter (PST), 07:00 UTC in summer (PDT). 2026-03-08 is the
