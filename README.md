@@ -58,7 +58,7 @@ The files that make this work are short enough to copy into your own projects:
 
 ## Status
 
-Early: keys, config, failover, `terllm ask`, `terllm status` and `terllm models` work; the agent has no tools yet, so
+Early: keys, config, failover, `terllm ask`, `terllm status`, `terllm models` and the session (`terllm`) work; the agent has no tools yet, so
 it cannot read your code. This README describes only what works. The goal of v1 and its decisions are in [docs/PLAN.md](docs/PLAN.md) and the stories
 are [issues labelled User Story](https://github.com/FarukValjevac/TerLLM/issues?q=is%3Aissue%20label%3A%22User%20Story%22).
 
@@ -71,6 +71,11 @@ terllm ask < question.txt                     # without an argument, or with -, 
 The answer goes to stdout and notices about models switching go to stderr, so `answer.txt` holds only the answer.
 `ask` exits with 0 when it answered, 1 when no key is set or the config is invalid, 2 when the question is empty and
 3 when no model is available right now (the message says until when).
+
+`terllm` on its own starts a session: type a question, get the answer, and ask a follow-up; the session remembers
+the conversation until you leave it. Notices about models switching show dimmed on lines of their own. Ctrl-C cancels
+the answer being written and returns to the prompt, as if the question had not been asked; Ctrl-D or `/exit` leaves.
+Without a terminal (stdin piped or redirected), `terllm` prints its help.
 
 `terllm status` shows each model in your priority order: available or limited, until when in your local time (marked
 "(estimated)" when the provider gave no reset time), why it is limited, and the requests sent today (Gemini's day
@@ -92,7 +97,7 @@ least one provider listed its models, 1 otherwise.
 | `terllm ask "<question>"` | The agent reads and searches the current folder and answers, failing over between models as limits are hit. Answers and fails over now; reading the folder comes with US-06. | v1 |
 | `terllm status` | Each model, whether it is limited and until when, and today's usage. Works now. | v1 |
 | `terllm models` | The models your keys give you access to: OpenRouter's `:free` ones and every model your Gemini key sees. Works now. | v1 |
-| `terllm` | An interactive session that remembers the conversation; `/model` picks or pins a model, `/status`, `/models`, `/clear`, `/help` and `/exit` do what they say. | v1 |
+| `terllm` | An interactive session that remembers the conversation; `/model` picks or pins a model, `/status`, `/models`, `/clear`, `/help` and `/exit` do what they say. The session and `/exit` work now. | v1 |
 | (in the session) | The agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |
 | `terllm key set <provider>` / `terllm key remove <provider>` | Store or remove a Gemini or OpenRouter key in the OS keychain; `GEMINI_API_KEY` and `OPENROUTER_API_KEY` work too. Works now. | v1 |
 
@@ -110,7 +115,7 @@ How failover works:
 - The reset time comes from the provider (`Retry-After`, the `x-ratelimit-*` headers, OpenRouter's reset time or
   Gemini's `retryDelay`). Without one, TerLLM waits 60 seconds and says it is an estimate.
 - Failures are told apart. Only a rate limit, a missing model or a server error puts a model on cooldown. A bad key
-  is reported and its provider is skipped for the rest of the run; a prompt that is too large skips the model for
+  is reported and its provider is skipped until TerLLM starts again; a prompt that is too large skips the model for
   that request only. A model that the models.dev catalogue says is too small, or has no tool use, is skipped before
   anything is sent.
 - Keys live in your OS keychain or in environment variables, never in a config file or a log.
@@ -120,10 +125,10 @@ How failover works:
 
 ## Stack
 
-Python 3.13 with [uv](https://docs.astral.sh/uv/). LangChain's `create_agent` and middleware, with `ChatOpenAI` for
-both providers (they speak the OpenAI API); LangGraph for approvals in v2. `typer`, `keyring` and `filelock` for the
-command line, keys and state. `httpx2` for HTTP. `pytest` with fake chat models and `httpx2.MockTransport`,
-so no test calls a model or the network. `ruff` for lint and format.
+Python 3.13 with [uv](https://docs.astral.sh/uv/). LangChain's `create_agent` and middleware, with `ChatOpenAI` for both
+providers (they speak the OpenAI API); LangGraph for the session's memory and, in v2, approvals. `typer`,
+`prompt_toolkit`, `keyring` and `filelock` for the command line, keys and state. `httpx2` for HTTP. `pytest` with fake
+chat models and `httpx2.MockTransport`, so no test calls a model or the network. `ruff` for lint and format.
 
 ## Contributing
 

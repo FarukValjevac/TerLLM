@@ -31,9 +31,12 @@ model used instead. A model skipped without being tried (cooling down, too small
 going back to a stronger model is announced too. When no model is left, `NoModelAvailable` says when the earliest
 cooldown ends, which provider refused its key and why the other models do not fit the request.
 
-One instance serves one run: it keeps the providers that refused their key and the notices already sent. It opens no
-HTTP client and no file itself; it gets the models, the state, the catalogue and the clock. Only the sync
-`wrap_model_call` exists, because the CLI calls `invoke` (no streaming in v1).
+One instance serves one run, which is the life of one agent: one `terllm ask`, or a whole session until the session
+builds its agent again. It keeps the providers that refused their key, the notices already sent and the model used
+last across the turns of a session, so a session does not try a refused key again on every question, does not repeat
+that a model is cooling down, and says when it switches back. It opens no HTTP client and no file itself; it gets
+the models, the state, the catalogue and the clock. Only the sync `wrap_model_call` exists, because the CLI calls
+`invoke` (no streaming in v1).
 """
 
 from collections.abc import Callable, Sequence
@@ -209,7 +212,7 @@ class FreeTierFailover(AgentMiddleware):
         """Keep the failure's effect and return why the model is not used."""
         if failure.kind is FailureKind.KEY_OR_ACCOUNT:
             self._refused[model.provider] = failure.message
-            return f"{failure.message}; not using {model.provider} for the rest of this run"
+            return f"{failure.message}; not using {model.provider} until TerLLM starts again"
         if failure.cooldown_until is None:
             return failure.message
         self._record(lambda: self._state.record_failure(model, failure, self._clock()))
