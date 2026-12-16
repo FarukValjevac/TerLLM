@@ -337,7 +337,7 @@ def test_every_attempt_is_counted(tmp_path):
 
 
 def test_a_state_file_that_cannot_be_written_is_reported_once_and_the_run_goes_on(tmp_path, monkeypatch):
-    def refuse(path, text):
+    def refuse(path, text, private):
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr("terllm.state.write_atomic", refuse)
