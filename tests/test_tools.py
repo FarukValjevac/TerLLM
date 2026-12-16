@@ -1,3 +1,7 @@
+import shlex
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -391,3 +395,36 @@ def test_shell_stops_a_command_and_its_children_at_the_timeout(folder, monkeypat
 
     assert answer == "started\nStopped: the command ran longer than 0.5 seconds."
     assert not (folder / "late").exists()
+
+
+def test_an_interrupt_kills_the_command_and_its_children(folder, monkeypatch):
+    communicate = subprocess.Popen.communicate
+    waits = []
+
+    def interrupted(process, timeout=None):
+        waits.append(timeout)
+        if len(waits) == 1:
+            raise KeyboardInterrupt
+        return communicate(process, timeout=timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", interrupted)
+
+    with pytest.raises(KeyboardInterrupt):
+        run(folder, "(sleep 0.3; touch late) & sleep 0.3; touch also")
+    time.sleep(0.6)
+
+    assert waits == [tools_module.SHELL_TIMEOUT, tools_module.STOP_WAIT]
+    assert not (folder / "late").exists()
+    assert not (folder / "also").exists()
+
+
+def test_a_stopped_command_does_not_wait_for_a_process_that_left_its_session(folder, monkeypatch):
+    monkeypatch.setattr(tools_module, "SHELL_TIMEOUT", 0.3)
+    monkeypatch.setattr(tools_module, "STOP_WAIT", 0.3)
+    escape = f"{shlex.quote(sys.executable)} -c 'import os, time; os.setsid(); time.sleep(2)'"
+    started = time.monotonic()
+
+    answer = run(folder, f"{escape} & sleep 5")
+
+    assert answer == "(no output)\nStopped: the command ran longer than 0.3 seconds."
+    assert time.monotonic() - started < 1.5

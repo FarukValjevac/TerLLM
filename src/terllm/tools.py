@@ -22,7 +22,9 @@ same path and secret rules as `read_file` and writes atomically. `shell` runs on
 working folder, with stdin closed, without the provider key variables (`keys.ENV_VARS`) and stopped after
 `SHELL_TIMEOUT` seconds; its output is redacted and keeps the last `MAX_LINES` lines, cut like `read_file`'s. The
 working folder is only where a command starts, not a sandbox: it runs with the user's rights and can reach anything
-they can, which is why every command needs a yes.
+they can, which is why every command needs a yes. A command that times out or is interrupted is killed with every
+process it started. LangChain's `ShellToolMiddleware` is not used: it feeds every command to one persistent shell
+on its stdin, so stdin cannot be closed and a `cd` carries over to the next command.
 """
 
 import os
@@ -62,6 +64,7 @@ MAX_RESULTS = 200
 MAX_LINES = 500
 MAX_LINE_CHARS = 2000
 SHELL_TIMEOUT = 120
+STOP_WAIT = 5
 
 
 def folder_tools(root: Path) -> list[BaseTool]:
@@ -244,13 +247,32 @@ def _shell(root: Path) -> BaseTool:
             try:
                 output, _ = process.communicate(timeout=SHELL_TIMEOUT)
             except subprocess.TimeoutExpired:
-                with suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
-                output, _ = process.communicate()
+                output = _stop(process)
                 return redact(f"{_tail(output)}\nStopped: the command ran longer than {SHELL_TIMEOUT} seconds.")
+            except BaseException:
+                _stop(process)
+                raise
         return redact(f"{_tail(output)}\nExit code: {process.returncode}")
 
     return shell
+
+
+def _stop(process: subprocess.Popen[str]) -> str:
+    """Kill the command with every process it started and return its output so far.
+
+    The command runs in a session of its own, so Ctrl-C never reaches it: this is how it ends when TerLLM stops
+    waiting for it. A process that left the session can still hold the output pipe open; after `STOP_WAIT` seconds
+    the pipe is closed and whatever it held is lost.
+    """
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    try:
+        output, _ = process.communicate(timeout=STOP_WAIT)
+    except subprocess.TimeoutExpired:
+        process.stdout.close()
+        process.wait()
+        return ""
+    return output
 
 
 def _tail(output: str) -> str:
