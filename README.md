@@ -73,12 +73,13 @@ The agent reads files and searches them by name and by text, only inside the fol
 change files or run commands. Each tool call shows one line on stderr, such as `read_file src/app.py`, with no file
 contents. The answer goes to stdout, and the tool lines and notices about models switching go to stderr, so
 `answer.txt` holds only the answer. `ask` exits with 0 when it answered, 1 when no key is set or the config is invalid,
-2 when the question is empty and 3 when no model is available right now (the message says until when).
+2 when the question is empty, 3 when no model is available right now (the message says until when) and 4 when it
+stopped at a call limit.
 
 Call limits stop an agent that loops: one question gets at most 15 model calls (a failover to the next model within
-one call does not count) and 30 tool calls. At a limit the agent stops and its answer says which limit it reached,
-such as `Model call limits exceeded: run limit (15/15)`; `ask` prints that as its answer and exits with 0, and the
-session goes on with the next question. Ask something narrower to stay under them.
+one call does not count) and 30 tool calls. At a limit the agent stops without an answer and says which limit it
+reached: `ask` on stderr with exit code 4, the session as a dimmed notice, after which it goes on as if the question
+had not been asked. Ask something narrower to stay under them.
 
 `terllm` on its own starts a session: type a question, get the answer, and ask a follow-up; the session remembers
 the conversation until you leave it. Tool lines and notices about models switching show dimmed on lines of their own. Ctrl-C cancels
