@@ -6,7 +6,9 @@ import httpx2
 import openai
 import pytest
 from conftest import FakeChatModel
-from langchain_core.messages import AIMessage, SystemMessage, ToolCall, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 from terllm import agent
 from terllm.catalog import Catalog
@@ -104,8 +106,9 @@ def test_each_ask_gets_its_own_failover(tmp_path):
     assert answer == "From Gemini."
 
 
-def test_the_system_prompt_states_rules_not_numbered_steps():
-    assert not re.search(r"^\s*\d+[.)]", agent.SYSTEM_PROMPT, re.MULTILINE)
+@pytest.mark.parametrize("prompt", [agent.SYSTEM_PROMPT, agent.CHANGING_PROMPT])
+def test_the_system_prompts_state_rules_not_numbered_steps(prompt):
+    assert not re.search(r"^\s*\d+[.)]", prompt, re.MULTILINE)
 
 
 def test_the_agent_reads_a_file_and_answers_from_it(tmp_path):
@@ -207,3 +210,142 @@ def test_a_model_without_tool_use_is_skipped_once_the_agent_has_tools(tmp_path):
     assert answer == "From the next model."
     assert notices == [f"{OPENROUTER}: it does not support tool use, skipped for this request. Using {strong}."]
     assert models[OPENROUTER].calls == []
+
+
+THREAD = {"configurable": {"thread_id": "session"}}
+
+
+def changing(tmp_path, model):
+    """An agent that can change the folder `tmp_path / "project"`, which holds `main.py`, and its notices."""
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "main.py").write_text("print('hello')\n")
+    notices = []
+    built = agent.build_agent(
+        [GEMINI],
+        lambda model_id: model,
+        State(tmp_path / "state.json"),
+        Catalog({}),
+        lambda: NOW,
+        notices.append,
+        root,
+        InMemorySaver(),
+        can_change=True,
+    )
+    return built, root, notices
+
+
+def snapshot(root):
+    return {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def start(built, prompt="Change main.py."):
+    """Run `built` until it stops; returns the calls it asks to approve."""
+    [stop] = built.invoke({"messages": [HumanMessage(prompt)]}, THREAD)["__interrupt__"]
+    return stop.value["action_requests"]
+
+
+def decide(built, *decisions):
+    return built.invoke(Command(resume={"decisions": [{"type": decision} for decision in decisions]}), THREAD)
+
+
+EDIT = tool_call("edit_file", path="main.py", old="hello", new="bye")
+SHELL = tool_call("shell", command="touch marker")
+CHANGED = {
+    "edit_file": lambda root: (root / "main.py").read_text() == "print('bye')\n",
+    "shell": lambda root: (root / "marker").exists(),
+}
+
+
+@pytest.mark.parametrize(("call", "line"), [(EDIT, "edit_file main.py"), (SHELL, "shell touch marker")])
+def test_a_change_waits_for_a_yes_and_runs_after_it(tmp_path, call, line):
+    model = FakeChatModel(messages=iter([calling(call), "Done."]))
+    built, root, notices = changing(tmp_path, model)
+    before = snapshot(root)
+
+    [request] = start(built)
+
+    assert (request["name"], request["args"]) == (call["name"], call["args"])
+    assert snapshot(root) == before
+    assert notices == []
+    assert len(model.calls) == 1
+
+    messages = decide(built, "approve")["messages"]
+
+    assert CHANGED[call["name"]](root)
+    assert notices == [line]
+    assert messages[-1].content == "Done."
+    [result] = [message for message in model.calls[1] if isinstance(message, ToolMessage)]
+    assert result.status == "success"
+
+
+@pytest.mark.parametrize("call", [EDIT, SHELL])
+def test_a_no_changes_nothing_and_goes_back_to_the_agent_as_the_tool_result(tmp_path, call):
+    model = FakeChatModel(messages=iter([calling(call), calling(tool_call("read_file", path="main.py")), "I left it."]))
+    built, root, notices = changing(tmp_path, model)
+    before = snapshot(root)
+    start(built)
+
+    messages = decide(built, "reject")["messages"]
+
+    assert snapshot(root) == before
+    assert notices == ["read_file main.py"]
+    assert messages[-1].content == "I left it."
+    [rejection, _] = [message for message in model.calls[2] if isinstance(message, ToolMessage)]
+    assert (rejection.name, rejection.tool_call_id, rejection.status) == (call["name"], call["id"], "error")
+    assert rejection.content.startswith(f"User rejected the tool call for `{call['name']}`")
+
+
+def test_calls_of_one_turn_are_decided_together_in_order(tmp_path):
+    model = FakeChatModel(messages=iter([calling(EDIT, tool_call("read_file", path="main.py"), SHELL), "Edited only."]))
+    built, root, notices = changing(tmp_path, model)
+
+    assert [request["name"] for request in start(built)] == ["edit_file", "shell"]
+    assert notices == []
+
+    decide(built, "approve", "reject")
+
+    assert CHANGED["edit_file"](root)
+    assert not CHANGED["shell"](root)
+    assert sorted(notices) == ["edit_file main.py", "read_file main.py"]
+
+
+def test_a_tool_line_of_a_command_is_redacted_and_shows_no_file_contents(tmp_path, monkeypatch):
+    key = "test-key-not-real"
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    command = tool_call("shell", command=f"echo 'Authorization: Bearer {key}'\n  > /dev/null")
+    model = FakeChatModel(messages=iter([calling(EDIT, command), "Done."]))
+    built, _, notices = changing(tmp_path, model)
+    start(built)
+
+    decide(built, "approve", "approve")
+
+    assert sorted(notices) == [
+        "edit_file main.py",
+        "shell echo 'Authorization: Bearer [REDACTED]' > /dev/null",
+    ]
+
+
+def test_ask_cannot_change_anything(tmp_path):
+    (tmp_path / "project").mkdir()
+    (tmp_path / "project" / "main.py").write_text("print('hello')\n")
+    model = FakeChatModel(messages=iter([calling(EDIT, SHELL), "I cannot."]))
+
+    answer, _ = ask(tmp_path, lambda model_id: model)
+
+    assert answer == "I cannot."
+    assert not CHANGED["edit_file"](tmp_path / "project")
+    assert not CHANGED["shell"](tmp_path / "project")
+    results = [message for message in model.calls[1] if isinstance(message, ToolMessage)]
+    assert [result.status for result in results] == ["error", "error"]
+
+
+def test_a_turn_past_the_tool_call_limit_stops_before_asking(tmp_path):
+    shells = (tool_call("shell", number, command="touch marker") for number in range(agent.TOOL_CALL_LIMIT + 1))
+    model = FakeChatModel(messages=iter([calling(*shells)]))
+    built, root, _ = changing(tmp_path, model)
+
+    with pytest.raises(agent.CallLimitReached):
+        agent.answer(built, "Touch it.", THREAD)
+
+    assert not CHANGED["shell"](root)
