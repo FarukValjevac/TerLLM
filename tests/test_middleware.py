@@ -263,7 +263,8 @@ def test_a_missing_key_skips_the_provider_and_is_named_when_nothing_is_left(tmp_
     with pytest.raises(NoModelAvailable) as error:
         run.ask()
 
-    assert "gemini: No gemini key. Run `terllm key set gemini`." in str(error.value)
+    assert "gemini: No gemini key. Run `terllm key set gemini`; " in str(error.value)
+    assert ".." not in str(error.value)
     assert "openrouter: openrouter refused the call: check the key or the account" in str(error.value)
     assert run.calls(GEMINI) == 0
 
