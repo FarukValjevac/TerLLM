@@ -18,6 +18,7 @@ The order matters here, so follow it:
    work in their fork and open the pull request against `FarukValjevac/TerLLM`.
 3. **Build** with the `implementer` agent. Give it the sub-issue number, its acceptance criteria and the branch.
 4. **Check** yourself: `uv run ruff check`, `uv run ruff format --check`, `uv run pytest`. Do not go on while red.
+   Decide on exit codes, never on piped output: `uv run pytest | tail -1` exits 0 when the tests fail.
 5. **Pull request.** Push and open it against `FarukValjevac/TerLLM` (from a fork: `--head <you>:<branch>`) with a prefixed title (`feat: ...`) and a short body: `Closes #<number>`, what
    changed, how it was verified, which docs changed.
 6. **Review** with the `reviewer` agent, in a fresh context. Give it the sub-issue's criteria, `gh pr diff <pr>` and
