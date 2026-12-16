@@ -95,7 +95,9 @@ Before an edit it shows the file and a short diff; before a command, the command
 redacted and cut to 20 lines. `Apply? [y/N]` or `Run? [y/N]` takes `y` or `yes`; anything else, Enter, Ctrl-C or
 Ctrl-D refuses that change, the agent is told so and goes on without it. A command runs with your rights, not in a
 sandbox, so read it before you say yes. Ctrl-C while the agent works cancels the turn as usual, but changes you
-already approved in that turn stay in your files: the conversation forgets them, your folder does not.
+already approved in that turn stay in your files: the conversation forgets them, your folder does not. For work of
+several steps the agent keeps a to-do list, shown dimmed whenever it changes and before the change it leads to:
+`[ ]` to do, `[~]` in progress, `[x]` done.
 
 A line starting with `/` is a command for the session, never a question; Tab completes the commands and model IDs:
 
@@ -132,7 +134,7 @@ least one provider listed its models, 1 otherwise.
 | `terllm status` | Each model, whether it is limited and until when, and today's usage. Works now. | v1 |
 | `terllm models` | The models your keys give you access to: OpenRouter's `:free` ones and every model your Gemini key sees. Works now. | v1 |
 | `terllm` | An interactive session that remembers the conversation; `/model` picks or pins a model, `/status`, `/models`, `/clear`, `/help` and `/exit` do what they say. Works now. | v1 |
-| (in the session) | The agent edits files or runs commands only after you approve each one (works now), and plans as a to-do list. | v2 |
+| (in the session) | The agent edits files or runs commands only after you approve each one, and plans as a to-do list. Works now. | v2 |
 | `terllm key set <provider>` / `terllm key remove <provider>` | Store or remove a Gemini or OpenRouter key in the OS keychain; `GEMINI_API_KEY` and `OPENROUTER_API_KEY` work too. Works now. | v1 |
 
 Once the first release is on [PyPI](https://pypi.org/project/terllm/), it installs on macOS and Linux with uv or
@@ -163,7 +165,7 @@ How failover works:
 ## Stack
 
 Python 3.13 with [uv](https://docs.astral.sh/uv/). LangChain's `create_agent` and middleware, with `ChatOpenAI` for both
-providers (they speak the OpenAI API); LangGraph for the session's memory and, in v2, approvals. `typer`,
+providers (they speak the OpenAI API); LangGraph for the session's memory and approvals. `typer`,
 `prompt_toolkit`, `keyring` and `filelock` for the command line, keys and state. `httpx2` for HTTP. `pytest` with fake
 chat models and `httpx2.MockTransport`, so no test calls a model or the network. `ruff` for lint and format.
 
