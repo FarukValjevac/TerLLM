@@ -47,6 +47,13 @@ class Cooldown:
 
 
 @dataclass(frozen=True)
+class ModelStatus:
+    model: ModelId
+    cooldown: Cooldown | None
+    requests_today: int
+
+
+@dataclass(frozen=True)
 class _Usage:
     day: date
     requests: int
@@ -130,8 +137,7 @@ class State:
 
     def cooldown(self, model: ModelId, now: datetime) -> Cooldown | None:
         """The model's cooldown, or None when it has none or it has expired."""
-        cooldown = self._read().cooldowns.get(str(model))
-        return cooldown if cooldown and cooldown.until > now else None
+        return self._cooldown(self._read(), model, now)
 
     def record_request(self, model: ModelId, now: datetime) -> int:
         """Count one request in the model's current provider day; returns the new count."""
@@ -143,6 +149,16 @@ class State:
     def usage(self, model: ModelId, now: datetime) -> int:
         """The requests sent to the model in its current provider day."""
         return self._usage(self._read(), model, now)
+
+    def status(self, models: list[ModelId], now: datetime) -> list[ModelStatus]:
+        """Each model's cooldown and usage from one read of the file, in the given order; writes nothing."""
+        data = self._read()
+        return [ModelStatus(m, self._cooldown(data, m, now), self._usage(data, m, now)) for m in models]
+
+    @staticmethod
+    def _cooldown(data: _Data, model: ModelId, now: datetime) -> Cooldown | None:
+        cooldown = data.cooldowns.get(str(model))
+        return cooldown if cooldown and cooldown.until > now else None
 
     @staticmethod
     def _usage(data: _Data, model: ModelId, now: datetime) -> int:

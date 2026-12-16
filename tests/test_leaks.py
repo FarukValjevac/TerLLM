@@ -1,7 +1,7 @@
 """No command may write a key to stdout, stderr, an exception or a file it writes.
 
-Covered today: `key set`, `key remove` and `ask`. `status` and `models` (US-05) join with one row each in
-INVOCATIONS: a command missing from it fails `test_every_command_is_in_the_leak_table`. The config, state and cache
+Covered today: `key set`, `key remove`, `ask` and `status`. `models` (US-05) joins with one row in INVOCATIONS: a
+command missing from it fails `test_every_command_is_in_the_leak_table`. The config, state and cache
 folders all point at one temporary folder, and every file in it is scanned. Every HTTP request of a command is
 answered offline: a model call with a 401 whose body echoes the key it was sent, anything else with a 404.
 """
@@ -32,6 +32,7 @@ INVOCATIONS = {
     ("key", "set"): [(["key", "set", "gemini"], f"{TYPED_KEY}\n"), (["key", "set", "openai"], f"{TYPED_KEY}\n")],
     ("key", "remove"): [(["key", "remove", "gemini"], None), (["key", "remove", "openrouter"], None)],
     ("ask",): [(["ask", "Where is main?"], None), (["ask"], "Where is main?\n")],
+    ("status",): [(["status"], None), (["status", "--json"], None)],
 }
 
 

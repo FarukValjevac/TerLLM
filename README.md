@@ -72,12 +72,17 @@ The answer goes to stdout and notices about models switching go to stderr, so `a
 `ask` exits with 0 when it answered, 1 when no key is set or the config is invalid, 2 when the question is empty and
 3 when no model is available right now (the message says until when).
 
+`terllm status` shows each model in your priority order: available or limited, until when in your local time (marked
+"(estimated)" when the provider gave no reset time), why it is limited, and the requests sent today (Gemini's day
+starts at midnight Pacific, OpenRouter's at midnight UTC). It reads only your config and the state file: no network,
+no key, no writes. `terllm status --json` prints the same data as a JSON list, with times in ISO 8601 UTC.
+
 ## What it will do
 
 | Command | What it does | Version |
 | --- | --- | --- |
 | `terllm ask "<question>"` | The agent reads and searches the current folder and answers, failing over between models as limits are hit. Answers and fails over now; reading the folder comes with US-06. | v1 |
-| `terllm status` | Each model, whether it is limited and until when, and today's usage. | v1 |
+| `terllm status` | Each model, whether it is limited and until when, and today's usage. Works now. | v1 |
 | `terllm models` | The free models your keys give you access to. | v1 |
 | `terllm agent` | An interactive session where the agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |
 | `terllm key set <provider>` / `terllm key remove <provider>` | Store or remove a Gemini or OpenRouter key in the OS keychain; `GEMINI_API_KEY` and `OPENROUTER_API_KEY` work too. Works now. | v1 |
