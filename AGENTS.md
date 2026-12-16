@@ -6,8 +6,8 @@ built by a remote team to learn harness engineering. Read README.md for the why.
 
 ## Status
 
-Early. The project skeleton, CI, harness, keys, config, failover, `terllm ask`, `terllm status` and `terllm models`
-work; the agent has no tools yet. The v1 goal, the decisions and the module map are in docs/PLAN.md; the stories and
+Early. The project skeleton, CI, harness, keys, config, failover, `terllm ask`, `terllm status`, `terllm models` and
+the session work; the agent reads and searches the folder it was started in, within call limits. The v1 goal, the decisions and the module map are in docs/PLAN.md; the stories and
 their acceptance criteria are GitHub issues labelled `User Story`, split into sub-issues labelled `Issue`.
 
 ## Commands
