@@ -66,6 +66,11 @@ def _cooling(kind: FailureKind, until: datetime, is_estimate: bool, now: datetim
     return f"{kind} until {_when(until, is_estimate, now)}"
 
 
+def _join(notices: list[str]) -> str:
+    """One sentence from several notices, some of which (key errors) already end in a period."""
+    return "; ".join(notice.rstrip(".") for notice in notices)
+
+
 def _failure(error: Exception, provider: str, now: datetime) -> Failure | None:
     """The failure an exception of a model call stands for, or None when it is not a model failure."""
     if isinstance(error, ContextOverflowError):
@@ -171,17 +176,16 @@ class FreeTierFailover(AgentMiddleware):
                 self._once(notices, f"{model}: {reason}, skipped for this request")
                 continue
             if notices:
-                self._notify(redact(f"{'; '.join(notices)}. Using {model}."))
+                self._notify(redact(f"{_join(notices)}. Using {model}."))
             elif self._last_used and self.models.index(model) < self.models.index(self._last_used):
                 self._notify(f"{model} is available again: switching back from {self._last_used}.")
             return model
         if notices:
-            self._notify(redact(f"{'; '.join(notices)}. No other model is available."))
+            self._notify(redact(f"{_join(notices)}. No other model is available."))
         return None
 
     def _once(self, notices: list[str], notice: str) -> None:
         """Add a notice about a model that was not even tried, unless this run already sent it."""
-        notice = notice.rstrip(".")  # the notices are joined and end with ". Using ..."
         if notice not in self._noticed:
             self._noticed.add(notice)
             notices.append(notice)
@@ -231,4 +235,4 @@ class FreeTierFailover(AgentMiddleware):
         reasons.extend(
             f"{m}: {reason}" for m, reason in skipped.items() if m not in cooldowns and m.provider not in self._refused
         )
-        return f"No model is available: {'; '.join(reasons)}."
+        return f"No model is available: {_join(reasons)}."
