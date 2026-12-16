@@ -86,3 +86,142 @@ jobs:
           done
           echo "::error title=Install check::uvx terllm@$version --version failed for 5 minutes on $RUNNER_OS."
           exit 1
+
+  # Writes Formula/terllm.rb from this release on PyPI and installs it. The whole formula is written and its
+  # resources resolved again on every run, so a second run for one version produces the same file unless a dependency
+  # was released in between, and then the newer resources are wanted. Resolving runs package code from PyPI, so this
+  # job holds no secret. Resources are resolved on Linux, where keyring also needs secretstorage and cryptography;
+  # that superset installs on macOS too, which homebrew-macos checks.
+  homebrew-formula:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions: {}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - name: Write Formula/terllm.rb
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          version=${TAG#v}
+          read -r url sha < <(curl -fsS "https://pypi.org/pypi/terllm/$version/json" \
+            | jq -r '.urls[] | select(.packagetype == "sdist") | "\(.url) \(.digests.sha256)"')
+          test -n "$url" && test -n "$sha"
+          brew tap FarukValjevac/tap
+          formula="$(brew --repository FarukValjevac/tap)/Formula/terllm.rb"
+          # Rust builds pydantic-core, jiter, tiktoken and others from their sdists. keyring needs secretstorage
+          # on Linux, so cryptography and cffi are resources too: they need openssl, pkgconf and libffi.
+          cat > "$formula" <<RUBY
+          class Terllm < Formula
+            include Language::Python::Virtualenv
+
+            desc "Coding agent that runs on free LLM tiers and switches models when one runs out"
+            homepage "https://github.com/FarukValjevac/TerLLM"
+            url "$url"
+            sha256 "$sha"
+            license "MIT"
+
+            depends_on "pkgconf" => :build
+            depends_on "rust" => :build
+            depends_on "openssl@3"
+            depends_on "python@3.13"
+
+            uses_from_macos "libffi"
+
+            def install
+              virtualenv_install_with_resources
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/terllm --version")
+            end
+          end
+          RUBY
+          brew trust --formula FarukValjevac/tap/terllm
+          # The main package was just published; keep the cooldown for its dependencies.
+          brew update-python-resources --version="$version" --ignore-main-package-cooldown FarukValjevac/tap/terllm
+          mkdir -p "$RUNNER_TEMP/formula"
+          cp "$formula" "$RUNNER_TEMP/formula/terllm.rb"
+      - name: brew installs the formula
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew install --build-from-source FarukValjevac/tap/terllm
+          brew test FarukValjevac/tap/terllm
+          terllm --version | grep -F "${TAG#v}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formula
+          path: ${{ runner.temp }}/formula/terllm.rb
+          if-no-files-found: error
+
+  # Installs exactly the file homebrew-formula made, so the formula that is pushed has installed on both systems.
+  homebrew-macos:
+    needs: homebrew-formula
+    runs-on: macos-latest
+    timeout-minutes: 90
+    permissions: {}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: ${{ runner.temp }}/formula
+      - name: brew installs the formula
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          brew tap FarukValjevac/tap
+          cp "$RUNNER_TEMP/formula/terllm.rb" "$(brew --repository FarukValjevac/tap)/Formula/terllm.rb"
+          brew trust --formula FarukValjevac/tap/terllm
+          brew install --build-from-source FarukValjevac/tap/terllm
+          brew test FarukValjevac/tap/terllm
+          terllm --version | grep -F "${TAG#v}"
+
+  # Runs no brew and no package code: it only commits the tested formula. PACKAGES_TOKEN (Contents read/write on
+  # homebrew-tap only) is a secret of the pypi environment, so this job runs there and holds it alone.
+  homebrew-publish:
+    needs: [homebrew-formula, homebrew-macos]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: ${{ runner.temp }}/formula
+      - name: Push Formula/terllm.rb to the tap
+        env:
+          TAG: ${{ github.ref_name }}
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$PACKAGES_TOKEN" ]; then
+            echo "::error title=Homebrew::PACKAGES_TOKEN is not a secret of the pypi environment."
+            exit 1
+          fi
+          version=${TAG#v}
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PACKAGES_TOKEN" | base64 -w0)"
+          git() {
+            command git -c core.hooksPath=/dev/null -c "http.https://github.com/.extraheader=$auth" "$@"
+          }
+          git clone --depth 1 https://github.com/FarukValjevac/homebrew-tap.git "$RUNNER_TEMP/tap"
+          cd "$RUNNER_TEMP/tap"
+          cp "$RUNNER_TEMP/formula/terllm.rb" Formula/terllm.rb
+          git add Formula/terllm.rb
+          if git diff --cached --quiet; then
+            echo "Formula already at $version"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore: terllm $version"
+          for attempt in 1 2 3; do
+            git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+            echo "Attempt $attempt: pushing to the tap failed; retrying in 10 seconds."
+            sleep 10
+          done
+          echo "::error title=Homebrew::Pushing Formula/terllm.rb to the tap failed 3 times."
+          exit 1

@@ -101,13 +101,13 @@ least one provider listed its models, 1 otherwise.
 | (in the session) | The agent plans as a to-do list and edits files or runs commands only after you approve. | v2 |
 | `terllm key set <provider>` / `terllm key remove <provider>` | Store or remove a Gemini or OpenRouter key in the OS keychain; `GEMINI_API_KEY` and `OPENROUTER_API_KEY` work too. Works now. | v1 |
 
-Once the first release is on [PyPI](https://pypi.org/project/terllm/), it installs on macOS and Linux with:
+Once the first release is on [PyPI](https://pypi.org/project/terllm/), it installs on macOS and Linux with uv or
+Homebrew:
 
 ```sh
 uv tool install terllm
+brew install FarukValjevac/tap/terllm
 ```
-
-`brew install FarukValjevac/tap/terllm` follows when releases update the Homebrew formula.
 
 How failover works:
 

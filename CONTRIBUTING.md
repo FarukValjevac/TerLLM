@@ -118,17 +118,23 @@ version): the version in `pyproject.toml`, `uv.lock` and `.release-please-manife
 checks that the three versions agree. That is why pull request titles need a prefix: they become the changelog.
 
 The maintainer merges the release pull request when a release is worth it; that creates the tag `vX.Y.Z` and a draft
-GitHub release. Publishing the draft is the go for PyPI and, with #33, Homebrew. Agents never merge the release pull
-request, publish a release or push a tag.
+GitHub release. Publishing the draft is the go for PyPI and Homebrew. Agents never merge the release pull request,
+publish a release or push a tag.
 
 Publishing the draft starts `release.yml`. It stops when the tag is not `v` plus the `version` in `pyproject.toml`,
 runs the tests and builds with `uv build`. The `pypi` environment then waits for the maintainer's approval and
-publishes with PyPI trusted publishing: no token is stored anywhere. Last, `uvx terllm@<version> --version` must work
-on Linux and macOS; it retries for five minutes while PyPI's index catches up. If a run fails before publishing, fix
-it and run `release.yml` by hand on the tag (Actions, "Run workflow", use workflow from: the tag).
+publishes with PyPI trusted publishing: no token is stored anywhere. Next, `uvx terllm@<version> --version` must work
+on Linux and macOS; it retries for five minutes while PyPI's index catches up. Then `homebrew-formula` writes
+`Formula/terllm.rb` from the release on PyPI with freshly resolved resources, and it must install from source and pass
+`brew test` on Linux and macOS. Last, `homebrew-publish` asks for the `pypi` approval once more and pushes the formula
+to [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap) when it changed; only this job, which runs no package
+code, sees `PACKAGES_TOKEN`. If a run fails before publishing, fix it and run `release.yml` by hand on the tag
+(Actions, "Run workflow", use workflow from: the tag). If only a Homebrew job fails, re-run it: a second run for the
+same version commits nothing unless a dependency was released in between.
 
 Once, before the first release: on pypi.org, add a pending trusted publisher for the project `terllm` with owner
-`FarukValjevac`, repository `TerLLM`, workflow `release.yml` and environment `pypi`.
+`FarukValjevac`, repository `TerLLM`, workflow `release.yml` and environment `pypi`. Add `PACKAGES_TOKEN`, a
+fine-grained token with Contents read/write on homebrew-tap only, as a secret of the `pypi` environment.
 
 ## Reporting issues
 
