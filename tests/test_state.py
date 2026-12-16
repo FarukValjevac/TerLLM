@@ -53,6 +53,12 @@ def test_keeps_a_cooldown_until_it_expires(path):
     assert state.cooldown(FLASH, NOW) is None
 
 
+def test_the_state_file_is_private(path):
+    State(path).record_failure(HYDROGEN, rate_limited(NOW + SECOND), NOW)
+
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
 def test_a_new_failure_replaces_the_cooldown(path):
     state = State(path)
     state.record_failure(GLM, rate_limited(NOW + timedelta(hours=1)), NOW)

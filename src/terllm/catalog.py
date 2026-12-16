@@ -101,5 +101,5 @@ def load_catalog(client: httpx2.Client, now: datetime, path: Path | None = None)
         return cached or Catalog({})
     data = {key: data[key] for key in PROVIDERS.values() if key in data}
     with contextlib.suppress(OSError):
-        write_atomic(path, json.dumps({"fetched_at": now.isoformat(), "data": data}))
+        write_atomic(path, json.dumps({"fetched_at": now.isoformat(), "data": data}), private=True)
     return Catalog(data, now)

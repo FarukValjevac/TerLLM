@@ -1,10 +1,19 @@
 """The agent: `create_agent` with TerLLM's instructions, the folder tools, call limits and `FreeTierFailover`.
 
+With `can_change`, the agent also gets the tools that change things (`tools.change_tools`: edits and shell commands)
+and other instructions, and `HumanInTheLoopMiddleware` pauses the run before any of them runs. It needs a
+checkpointer: the run stops with an interrupt, one per model turn, listing the calls to approve, and goes on with
+`Command(resume={"decisions": [...]})` on the same thread, one `approve` or `reject` per call in order. A rejected
+call is not run; the agent gets the rejection as the tool's result and can try another way. Without `can_change`,
+as for `ask`, which cannot ask, the agent only reads.
+
 `create_agent` needs a model of its own, but the failover replaces it on every call; the first model whose provider
 has a key serves, and finding none means no key is set at all.
 
 The middleware, outermost first:
 
+- `HumanInTheLoopMiddleware`, with `can_change` only. Listed first so that its check after a model call comes last:
+  a turn past the tool call limit stops before the user is asked.
 - `ModelCallLimitMiddleware` stops a run after `MODEL_CALL_LIMIT` model calls. It counts the agent's steps, not the
   requests: the failover's attempts at other models within one step are one call.
 - `ToolCallLimitMiddleware` stops a run when its tool calls would pass `TOOL_CALL_LIMIT` (parallel calls count one
@@ -26,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+from langchain.agents.middleware import HumanInTheLoopMiddleware, ModelCallLimitMiddleware, ToolCallLimitMiddleware
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
 from langchain_core.language_models import BaseChatModel
@@ -40,25 +49,38 @@ from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.middleware import FreeTierFailover, ToolCallLines
 from terllm.state import State
-from terllm.tools import folder_tools
+from terllm.tools import change_tools, folder_tools
 
 MODEL_CALL_LIMIT = 15
 TOOL_CALL_LIMIT = 30
 
-SYSTEM_PROMPT = """You are TerLLM, a coding assistant in the user's terminal. You were started in the folder of the \
-user's project, and your tools read and search the files in it.
+_PROMPT = """You are TerLLM, a coding assistant in the user's terminal. You were started in the folder of the \
+user's project, and your tools {tools}.
 
-Your goal is to answer the user's question about the code in this folder correctly and concisely. Questions in \
-general are welcome too.
+Your goal is to {goal} correctly and concisely. Questions in general are welcome too.
 
 Rules:
 - Read the files before you claim anything about them; never guess what a file says.
 - Name files by their path in the folder.
 - Read only what the question needs: every step costs a request on a free tier.
-- You can read and search, but not change files or run commands.
+- {changes}
 - Say so plainly when you are unsure or could not find something; never invent APIs, files or facts.
 - Prefer a short, direct answer; quote code only when it helps.
 - Write plain text or Markdown that reads well in a terminal."""
+
+SYSTEM_PROMPT = _PROMPT.format(
+    tools="read and search the files in it",
+    goal="answer the user's question about the code in this folder",
+    changes="You can read and search, but not change files or run commands.",
+)
+CHANGING_PROMPT = _PROMPT.format(
+    tools="read, search and edit the files in it and run shell commands there",
+    goal="do what the user asks with the code in this folder, or answer their question about it,",
+    changes=(
+        "Change only what the task needs, and read a file before you edit it. The user approves every edit and "
+        "command before it runs; when they refuse one, do not repeat it: try another way or ask what they want."
+    ),
+)
 
 
 class CallLimitReached(Exception):
@@ -76,24 +98,34 @@ def build_agent(
     checkpointer: BaseCheckpointSaver | None = None,
     refused: dict[str, str] | None = None,
     answered: Callable[[ModelId], None] | None = None,
+    can_change: bool = False,
 ) -> CompiledStateGraph:
     """The agent over `models` in priority order, working in the folder `root`, with its own `FreeTierFailover` for
     as long as it lives.
 
     With a `checkpointer`, the agent keeps each thread's conversation in it; `refused` is passed to
     `FreeTierFailover`, so the providers that refused their key stay skipped, and so is `answered`, which receives the
-    model of each model call that succeeded. Raises `KeysError` when no provider in `models` has a key.
+    model of each model call that succeeded. With `can_change`, it can also edit files and run commands, each after an
+    approval, which needs the `checkpointer`. Raises `KeysError` when no provider in `models` has a key.
     """
+    tools = folder_tools(root)
+    middleware = [
+        ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),
+        ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="error"),
+        FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered),
+        ToolCallLines(notify),
+    ]
+    if can_change:
+        changes = change_tools(root)
+        tools += changes
+        middleware.insert(
+            0, HumanInTheLoopMiddleware({tool.name: {"allowed_decisions": ["approve", "reject"]} for tool in changes})
+        )
     return create_agent(
         model=_first_with_key(models, chat_model),
-        tools=folder_tools(root),
-        system_prompt=SYSTEM_PROMPT,
-        middleware=[
-            ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),
-            ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="error"),
-            FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered),
-            ToolCallLines(notify),
-        ],
+        tools=tools,
+        system_prompt=CHANGING_PROMPT if can_change else SYSTEM_PROMPT,
+        middleware=middleware,
         checkpointer=checkpointer,
     )
 

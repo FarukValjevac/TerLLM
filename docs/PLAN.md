@@ -94,7 +94,7 @@ One module per concern, and one way to do each thing. A module does not reach in
 | `config.py` | Loading `config.json` and resolving the priority list. |
 | `limits.py` | Pure functions: reset times and failure classes from status, headers and body. No I/O, no LangChain. |
 | `catalog.py` | The models.dev catalogue and its daily cache. |
-| `files.py` | The one atomic file write (temporary file, then rename) that the cache and the state file use. |
+| `files.py` | The one atomic file write (temporary file, then rename): the cache, the state file and the agent's edits. |
 | `state.py` | Cooldowns and usage: atomic writes under a file lock, provider day boundaries. |
 | `models.py` | The only module with base URLs: one `ChatOpenAI` per provider model, and each provider's model list. |
 | `middleware.py` | `FreeTierFailover` and any other middleware of our own. |
@@ -105,8 +105,9 @@ One module per concern, and one way to do each thing. A module does not reach in
 
 ## Out of scope for v1
 
-Edits and shell commands (v2), `terllm serve`, evals and a ranking file, paid providers, streaming, and Windows (no
-package, no CI job).
+`terllm serve`, evals and a ranking file, paid providers, streaming, and Windows (no package, no CI job). Edits and
+shell commands belong to US-07 (v2) and are built alongside: the tools exist behind approval, the session turns them
+on with #29, `ask` never gets them, and v1 is done without them.
 
 ## Open points
 
