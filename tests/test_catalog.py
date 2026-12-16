@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from terllm import catalog as catalog_module
+from terllm import files
 from terllm.catalog import URL, Catalog, ModelInfo, load_catalog
 from terllm.config import ModelId
 
@@ -108,7 +108,7 @@ def test_a_failed_replace_removes_the_temp_file(respx_mock, client, path, monkey
     def fail(source, target):
         raise OSError("disk full")
 
-    monkeypatch.setattr(catalog_module.os, "replace", fail)
+    monkeypatch.setattr(files.os, "replace", fail)
     respx_mock.get(URL).respond(json=CATALOGUE)
 
     catalog = load_catalog(client, MORNING, path)

@@ -1,12 +1,13 @@
 """No command may write a key to stdout, stderr, an exception or a file it writes.
 
 Covered today: `key set` and `key remove`. `ask` (US-04), `status` and `models` (US-05) join with one row each in
-INVOCATIONS: a command missing from it fails `test_every_command_is_in_the_leak_table`. The state file is checked
-with the files under the config folder once it exists (US-04).
+INVOCATIONS: a command missing from it fails `test_every_command_is_in_the_leak_table`. The config and state folders
+both point at one temporary folder, and every file in it is scanned.
 """
 
 import sys
 import traceback
+from datetime import UTC, datetime, timedelta
 
 import platformdirs
 import pytest
@@ -15,6 +16,9 @@ from typer.core import TyperGroup
 from typer.testing import CliRunner
 
 from terllm import cli, keys
+from terllm.config import ModelId
+from terllm.limits import Failure, FailureKind
+from terllm.state import State
 
 KEYCHAIN_KEY = "keychain-key-not-real"
 ENV_KEY = "env-key-not-real"
@@ -39,9 +43,14 @@ def test_every_command_is_in_the_leak_table():
 
 
 @pytest.fixture
-def config_dir(tmp_path, monkeypatch):
+def user_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(platformdirs, "user_config_path", lambda *args, **kwargs: tmp_path)
+    monkeypatch.setattr(platformdirs, "user_state_path", lambda *args, **kwargs: tmp_path)
     return tmp_path
+
+
+def _files(folder):
+    return "".join(path.read_text(errors="replace") for path in folder.rglob("*") if path.is_file())
 
 
 @pytest.mark.parametrize(
@@ -49,17 +58,32 @@ def config_dir(tmp_path, monkeypatch):
     [invocation for invocations in INVOCATIONS.values() for invocation in invocations]
     + [([*path, "--help"], None) for path in INVOCATIONS],
 )
-def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, config_dir):
+def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_dir):
     memory_keyring.set_password("terllm", "gemini", KEYCHAIN_KEY)
     monkeypatch.setenv("OPENROUTER_API_KEY", ENV_KEY)
     result = CliRunner().invoke(cli.app, args, input=stdin)
     exception = "".join(traceback.format_exception(result.exception)) if result.exception else ""
-    files = "".join(path.read_text(errors="replace") for path in config_dir.rglob("*") if path.is_file())
+    files = _files(user_dir)
     for key in FAKE_KEYS:
         assert key not in result.stdout
         assert key not in result.stderr
         assert key not in exception
         assert key not in files
+
+
+def test_the_state_file_never_holds_a_key(user_dir):
+    now = datetime(2026, 12, 14, 12, tzinfo=UTC)
+    message = f"request failed: {KEYCHAIN_KEY}, Authorization: Bearer {TYPED_KEY}, {ENV_KEY}"
+    state = State()
+    model = ModelId.parse("gemini/gemini-4-hydrogen")
+
+    state.record_failure(model, Failure(FailureKind.RATE_LIMITED, now + timedelta(minutes=1), False, message), now)
+    state.record_request(model, now)
+
+    assert state.path.parent == user_dir
+    assert state.path.exists()
+    for key in FAKE_KEYS:
+        assert key not in _files(user_dir)
 
 
 def test_an_unexpected_error_prints_no_key(memory_keyring, monkeypatch, capsys):
