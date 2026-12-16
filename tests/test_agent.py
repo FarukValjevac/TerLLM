@@ -479,3 +479,22 @@ def test_only_an_agent_that_can_change_keeps_a_list_with_its_short_instructions(
     else:
         assert "write_todos" not in descriptions
         assert system == agent.SYSTEM_PROMPT
+
+
+def test_answer_asks_for_every_turn_of_changes_and_goes_on_until_the_answer(tmp_path):
+    model = FakeChatModel(messages=iter([calling(EDIT, SHELL), calling(tool_call("shell", 1, command="ls")), "Done."]))
+    built, root, notices = changing(tmp_path, model)
+    asked = []
+
+    def approve(actions):
+        asked.append([(action["name"], action["args"]) for action in actions])
+        return [action["name"] == "edit_file" for action in actions]
+
+    assert agent.answer(built, "Change main.py.", THREAD, approve) == "Done."
+    assert asked == [
+        [("edit_file", EDIT["args"]), ("shell", SHELL["args"])],
+        [("shell", {"command": "ls"})],
+    ]
+    assert CHANGED["edit_file"](root)
+    assert not CHANGED["shell"](root)
+    assert notices == ["edit_file main.py"]

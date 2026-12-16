@@ -4,9 +4,10 @@ With `can_change`, the agent also gets the tools that change things (`tools.chan
 and other instructions, and `HumanInTheLoopMiddleware` pauses the run before any of them runs. It needs a
 checkpointer: the run stops with an interrupt, one per model turn, listing the calls to approve, and goes on with
 `Command(resume={"decisions": [...]})` on the same thread, one `approve` or `reject` per call in order. A rejected
-call is not run; the agent gets the rejection as the tool's result and can try another way. Such an agent also keeps
-its plan as a to-do list (`TodoListMiddleware`), shown before the changes it leads to. Without `can_change`, as for
-`ask`, which cannot ask, the agent only reads and keeps no list.
+call is not run; the agent gets the rejection as the tool's result and can try another way. `answer` runs that loop
+with an `approve` callback, which the session gives. Such an agent also keeps its plan as a to-do list
+(`TodoListMiddleware`), shown before the changes it leads to. Without `can_change`, as for `ask`, which cannot
+ask, the agent only reads and keeps no list.
 
 `create_agent` needs a model of its own, but the failover replaces it on every call; the first model whose provider
 has a key serves, and finding none means no key is set at all.
@@ -49,6 +50,7 @@ from langchain.agents.middleware import (
     TodoListMiddleware,
     ToolCallLimitMiddleware,
 )
+from langchain.agents.middleware.human_in_the_loop import ActionRequest
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
 from langchain_core.language_models import BaseChatModel
@@ -56,6 +58,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
 
 from terllm.catalog import Catalog
 from terllm.config import ModelId
@@ -167,13 +170,27 @@ def build_agent(
     )
 
 
-def answer(agent: CompiledStateGraph, prompt: str, config: RunnableConfig | None = None) -> str:
+def answer(
+    agent: CompiledStateGraph,
+    prompt: str,
+    config: RunnableConfig | None = None,
+    approve: Callable[[list[ActionRequest]], list[bool]] | None = None,
+) -> str:
     """Run `agent` on one prompt and return the text of its answer.
 
-    Raises `NoModelAvailable` when no model can answer and `CallLimitReached` when the agent stops at a call limit.
+    An agent built with `can_change` stops before every change: `approve` gets the calls of that model turn, in order,
+    and returns a yes or no for each, and the run goes on until it answers. Raises `NoModelAvailable` when no model can
+    answer and `CallLimitReached` when the agent stops at a call limit.
     """
     try:
-        messages = agent.invoke({"messages": [HumanMessage(prompt)]}, config)["messages"]
+        result = agent.invoke({"messages": [HumanMessage(prompt)]}, config)
+        while "__interrupt__" in result:
+            [stop] = result["__interrupt__"]
+            decisions = [{"type": "approve" if yes else "reject"} for yes in approve(stop.value["action_requests"])]
+            # The run stopped on the thread's newest checkpoint, not on the one `config` may name.
+            thread = {**config, "configurable": {"thread_id": config["configurable"]["thread_id"]}}
+            result = agent.invoke(Command(resume={"decisions": decisions}), thread)
+        messages = result["messages"]
     except ModelCallLimitExceededError as error:
         raise CallLimitReached(
             f"Stopped: the agent used its {error.run_limit} model calls for one question without an answer. "

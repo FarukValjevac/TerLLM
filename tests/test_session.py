@@ -8,7 +8,7 @@ import openai
 import platformdirs
 import pytest
 from conftest import FakeChatModel
-from langchain_core.messages import AIMessage, SystemMessage, ToolCall
+from langchain_core.messages import AIMessage, SystemMessage, ToolCall, ToolMessage
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.completion import CompleteEvent
@@ -49,6 +49,18 @@ def key_refused() -> openai.AuthenticationError:
     return openai.AuthenticationError("refused", response=response, body=None)
 
 
+def calling(name, **args):
+    return AIMessage("", tool_calls=[ToolCall(name=name, args=args, id=f"call-{name}")])
+
+
+def results(messages):
+    return [(message.name, message.status, message.text) for message in messages if isinstance(message, ToolMessage)]
+
+
+EDIT = ToolCall(name="edit_file", args={"path": "notes.txt", "old": "hello", "new": "bye"}, id="call-edit")
+SHELL = ToolCall(name="shell", args={"command": "touch marker"}, id="call-shell")
+
+
 def conversation(messages):
     return [(type(message).__name__, message.text) for message in messages if not isinstance(message, SystemMessage)]
 
@@ -74,6 +86,7 @@ class Chat:
             Vt100_Output(self.out, lambda: Size(24, 80), term="xterm") if terminal else PlainTextOutput(self.out),
             statuses=lambda models: self.state.status(models, self.now),
             providers=lambda notify: [],
+            root=tmp_path,
         )
 
     def _build(self, models, **kwargs):
@@ -286,7 +299,12 @@ def test_model_with_an_empty_pick_keeps_the_model_in_use(tmp_path):
 def test_any_valid_id_can_be_pinned_even_one_not_in_the_config(tmp_path):
     chat = Chat(tmp_path, {OPENROUTER: ["From OpenRouter."]}, models=(GEMINI, OPENROUTER))
     chat.session = Session(
-        [GEMINI], chat._build, PlainTextOutput(chat.out), statuses=lambda models: [], providers=lambda notify: []
+        [GEMINI],
+        chat._build,
+        PlainTextOutput(chat.out),
+        statuses=lambda models: [],
+        providers=lambda notify: [],
+        root=tmp_path,
     )
 
     chat.type(f"/model {OPENROUTER}\rHi\r{CTRL_D}")
@@ -477,3 +495,146 @@ def test_terllm_without_a_terminal_prints_its_help():
     assert result.exit_code == 2
     assert "Usage" in result.output
     assert "interactive session" in result.output
+
+
+def test_the_agent_reads_edits_after_a_yes_and_remembers_the_edit_in_a_follow_up(tmp_path):
+    (tmp_path / "notes.txt").write_text("hello\n")
+    replies = [
+        calling("read_file", path="notes.txt"),
+        "It says hello.",
+        AIMessage("", tool_calls=[EDIT]),
+        "Changed it to bye.",
+        "It says bye now: I changed it.",
+    ]
+    chat = Chat(tmp_path, {GEMINI: replies})
+
+    chat.type(f"What is in notes.txt?\rChange hello to bye.\ry\rWhat does it say now?\r{CTRL_D}")
+
+    assert (tmp_path / "notes.txt").read_text() == "bye\n"
+    assert chat.printed == [
+        "read_file notes.txt",
+        "It says hello.",
+        BY_GEMINI,
+        "Edit notes.txt:",
+        "  -hello",
+        "  +bye",
+        "edit_file notes.txt",
+        "Changed it to bye.",
+        BY_GEMINI,
+        "It says bye now: I changed it.",
+        BY_GEMINI,
+    ]
+    calls = chat.models[GEMINI].calls
+    [(_, _, read)] = results(calls[1])
+    assert "hello" in read
+    follow_up = calls[4]
+    assert results(follow_up)[-1] == ("edit_file", "success", "Edited notes.txt.")
+    assert conversation(follow_up)[-3:] == [
+        ("ToolMessage", "Edited notes.txt."),
+        ("AIMessage", "Changed it to bye."),
+        ("HumanMessage", "What does it say now?"),
+    ]
+
+
+@pytest.mark.parametrize("reply", ["n\r", "\r", "yep\r", CTRL_C, CTRL_D])
+def test_anything_but_yes_leaves_the_file_and_tells_the_agent(tmp_path, reply):
+    (tmp_path / "notes.txt").write_text("hello\n")
+    chat = Chat(tmp_path, {GEMINI: [AIMessage("", tool_calls=[EDIT]), "I left it.", "Fine."]})
+
+    chat.type(f"Change hello to bye.\r{reply}How are you?\r{CTRL_D}")
+
+    assert (tmp_path / "notes.txt").read_text() == "hello\n"
+    assert chat.printed[3:] == ["I left it.", BY_GEMINI, "Fine.", BY_GEMINI]
+    [(name, status, text)] = results(chat.models[GEMINI].calls[1])
+    assert (name, status) == ("edit_file", "error")
+    assert text.startswith("User rejected the tool call for `edit_file`")
+
+
+def test_a_command_runs_in_the_folder_after_a_yes(tmp_path):
+    chat = Chat(tmp_path, {GEMINI: [AIMessage("", tool_calls=[SHELL]), "Touched it."]})
+
+    chat.type(f"Touch marker.\rYes\r{CTRL_D}")
+
+    assert (tmp_path / "marker").exists()
+    assert chat.printed == [f"Run in {tmp_path}:", "  touch marker", "shell touch marker", "Touched it.", BY_GEMINI]
+    [(_, status, text)] = results(chat.models[GEMINI].calls[1])
+    assert (status, text) == ("success", "(no output)\nExit code: 0")
+
+
+def test_the_changes_of_one_turn_are_asked_one_by_one_in_order(tmp_path):
+    (tmp_path / "notes.txt").write_text("hello\n")
+    chat = Chat(tmp_path, {GEMINI: [AIMessage("", tool_calls=[EDIT, SHELL]), "Edited, not touched."]})
+
+    chat.type(f"Change it and touch marker.\ry\rn\r{CTRL_D}")
+
+    assert (tmp_path / "notes.txt").read_text() == "bye\n"
+    assert not (tmp_path / "marker").exists()
+    assert chat.printed[:5] == ["Edit notes.txt:", "  -hello", "  +bye", f"Run in {tmp_path}:", "  touch marker"]
+    assert sorted((name, status) for name, status, _ in results(chat.models[GEMINI].calls[1])) == [
+        ("edit_file", "success"),
+        ("shell", "error"),
+    ]
+
+
+def test_a_change_is_shown_redacted_and_cut(tmp_path, monkeypatch):
+    key = "test-key-not-real"
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    new = "\n".join([f"token = '{key}'", *(f"line {number}" for number in range(99)), "x" * 1000])
+    edit = ToolCall(name="edit_file", args={"path": "big.txt", "old": "", "new": new}, id="call-edit")
+    shell = ToolCall(name="shell", args={"command": f"curl -H 'Authorization: Bearer {key}' example.invalid"}, id="s")
+    chat = Chat(tmp_path, {GEMINI: [AIMessage("", tool_calls=[edit, shell]), "Left both."]})
+
+    chat.type(f"Do it.\rn\rn\r{CTRL_D}")
+
+    assert key not in chat.out.getvalue()
+    assert chat.printed[:3] == ["Edit big.txt:", "  +token = '[REDACTED]'", "  +line 0"]
+    assert chat.printed[21:25] == [
+        "  ... 81 more lines",
+        f"Run in {tmp_path}:",
+        "  curl -H 'Authorization: Bearer [REDACTED]' example.invalid",
+        "Left both.",
+    ]
+    assert "line 50" not in chat.out.getvalue()
+    assert not (tmp_path / "big.txt").exists()
+
+
+def test_failover_notices_and_tool_lines_show_while_the_approved_run_goes_on(tmp_path):
+    (tmp_path / "notes.txt").write_text("hello\n")
+    replies = {GEMINI: [AIMessage("", tool_calls=[EDIT]), rate_limited()], OPENROUTER: ["Changed it."]}
+    chat = Chat(tmp_path, replies, models=(GEMINI, OPENROUTER))
+
+    chat.type(f"Change hello to bye.\ry\r{CTRL_D}")
+
+    assert chat.printed[3:] == [
+        "edit_file notes.txt",
+        f"{GEMINI}: rate limited until 09:02:00 UTC. Using {OPENROUTER}.",
+        "Changed it.",
+        BY_OPENROUTER,
+    ]
+
+
+def test_a_turn_cancelled_after_a_change_is_forgotten_but_the_change_stays(tmp_path):
+    (tmp_path / "notes.txt").write_text("hello\n")
+    chat = Chat(tmp_path, {GEMINI: ["Hello.", AIMessage("", tool_calls=[EDIT]), KeyboardInterrupt(), "Fine."]})
+
+    chat.type(f"Hi\rChange hello to bye.\ry\rHow are you?\r{CTRL_D}")
+
+    assert (tmp_path / "notes.txt").read_text() == "bye\n"
+    assert chat.printed[-3:] == ["Cancelled.", "Fine.", BY_GEMINI]
+    assert conversation(chat.models[GEMINI].calls[-1]) == [
+        ("HumanMessage", "Hi"),
+        ("AIMessage", "Hello."),
+        ("HumanMessage", "How are you?"),
+    ]
+
+
+def test_a_change_with_arguments_missing_is_still_asked_for(tmp_path):
+    edit = ToolCall(name="edit_file", args={"path": 7}, id="call-edit")
+    chat = Chat(tmp_path, {GEMINI: [AIMessage("", tool_calls=[edit]), "Sorry."]})
+
+    chat.type(f"Edit it.\ry\r{CTRL_D}")
+
+    assert chat.printed[0] == "Edit 7:"
+    assert chat.printed[-2:] == ["Sorry.", BY_GEMINI]
+    [(_, status, _)] = results(chat.models[GEMINI].calls[1])
+    assert status == "error"

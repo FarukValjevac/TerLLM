@@ -50,9 +50,9 @@ def main(
 ) -> None:
     """A coding agent in your terminal that runs on free LLM tiers.
 
-    Without a command, start an interactive session that remembers the conversation: /help lists its commands,
-    /model picks or pins a model, Ctrl-C cancels an answer, Ctrl-D or /exit leaves. Without a terminal, show this
-    help.
+    Without a command, start an interactive session that remembers the conversation and edits files or runs commands
+    only after a yes: /help lists its commands, /model picks or pins a model, Ctrl-C cancels an answer, Ctrl-D or
+    /exit leaves. Without a terminal, show this help.
     """
     if ctx.invoked_subcommand is not None:
         return
@@ -65,6 +65,7 @@ def main(
         typer.echo(error, err=True)
         raise typer.Exit(1) from None
     state = State()
+    root = Path.cwd()
     with http_client() as client:
         catalog = load_catalog(client, _clock())
         build = partial(
@@ -73,7 +74,7 @@ def main(
             state=state,
             catalog=catalog,
             clock=_clock,
-            root=Path.cwd(),
+            root=root,
         )
         Session(
             models,
@@ -81,6 +82,7 @@ def main(
             create_output(),
             statuses=lambda models: state.status(models, _clock()),
             providers=lambda notify: report.list_providers(client, catalog, _clock(), notify),
+            root=root,
         ).run(PromptSession())
 
 
