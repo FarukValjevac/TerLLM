@@ -1,10 +1,11 @@
 """No command may write a key to stdout, stderr, an exception or a file it writes.
 
-Covered today: every command: `key set`, `key remove`, `ask`, `status` and `models`. A new command joins with one row
-in INVOCATIONS: a command missing from it fails `test_every_command_is_in_the_leak_table`. The config, state and
-cache folders all point at one temporary folder, and every file in it is scanned. Every HTTP request of a command is
-answered offline: a model call or a model list with a 401 whose body echoes the key it was sent, anything else with a
-404.
+Covered today: every command: the session (`terllm` alone), `key set`, `key remove`, `ask`, `status` and `models`. A
+new command joins with one row in INVOCATIONS: a command missing from it fails
+`test_every_command_is_in_the_leak_table`. The config, state and cache folders all point at one temporary folder, and
+every file in it is scanned. The session runs as on a terminal, its row's stdin typed into its prompt. Every HTTP
+request of a command is answered offline: a model call or a model list with a 401 whose body echoes the key it was
+sent, anything else with a 404.
 """
 
 import sys
@@ -15,6 +16,9 @@ import httpx2
 import platformdirs
 import pytest
 import typer
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
 from typer.core import TyperGroup
 from typer.testing import CliRunner
 
@@ -30,6 +34,7 @@ FAKE_KEYS = (KEYCHAIN_KEY, ENV_KEY, TYPED_KEY)
 
 # Command path -> invocations (arguments, stdin) that cover its success and error paths.
 INVOCATIONS = {
+    (): [([], "Where is main?\r/exit\r")],
     ("key", "set"): [(["key", "set", "gemini"], f"{TYPED_KEY}\n"), (["key", "set", "openai"], f"{TYPED_KEY}\n")],
     ("key", "remove"): [(["key", "remove", "gemini"], None), (["key", "remove", "openrouter"], None)],
     ("ask",): [(["ask", "Where is main?"], None), (["ask"], "Where is main?\n")],
@@ -40,7 +45,8 @@ INVOCATIONS = {
 
 def _command_paths(command, path=()):
     if isinstance(command, TyperGroup):
-        return {leaf for name, sub in command.commands.items() for leaf in _command_paths(sub, (*path, name))}
+        paths = {leaf for name, sub in command.commands.items() for leaf in _command_paths(sub, (*path, name))}
+        return paths | {path} if command.invoke_without_command else paths
     return {path}
 
 
@@ -81,10 +87,18 @@ def _files(folder):
 def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_dir, echo_server):
     memory_keyring.set_password("terllm", "gemini", KEYCHAIN_KEY)
     monkeypatch.setenv("OPENROUTER_API_KEY", ENV_KEY)
-    result = CliRunner().invoke(cli.app, args, input=stdin)
-    if args[0] == "ask" and "--help" not in args:
+    if args:
+        result = CliRunner().invoke(cli.app, args, input=stdin)
+    else:
+        monkeypatch.setattr(cli, "_is_terminal", lambda: True)
+        with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+            pipe.send_text(stdin)
+            result = CliRunner().invoke(cli.app, args)
+        assert result.exit_code == 0
+        assert "No model is available" in result.stdout, "the session row must reach the refused-key path"
+    if args[:1] == ["ask"] and "--help" not in args:
         assert result.exit_code == 3, "the ask row must reach the refused-key path, where the key is echoed"
-    if args[0] == "models" and "--help" not in args:
+    if args[:1] == ["models"] and "--help" not in args:
         assert result.stderr.count("HTTP 401") == 2, "the models row must reach the refused-key path"
     exception = "".join(traceback.format_exception(result.exception)) if result.exception else ""
     files = _files(user_dir)

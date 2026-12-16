@@ -1,20 +1,25 @@
 import json
+import sys
 import traceback
 from datetime import UTC, datetime, tzinfo
+from functools import partial
 from importlib.metadata import version
 from typing import Annotated
 
 import httpx2
 import typer
+from prompt_toolkit import PromptSession
+from prompt_toolkit.output import create_output
 
 from terllm import agent, keys
 from terllm.catalog import Catalog, load_catalog
 from terllm.config import ConfigError, ModelId, load_config
 from terllm.middleware import NoModelAvailable
 from terllm.models import BASE_URLS, ListError, chat_model, http_client, list_models
+from terllm.session import Session
 from terllm.state import ModelStatus, State
 
-app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
+app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
 
 
 def run() -> None:
@@ -32,14 +37,42 @@ def _print_version(value: bool) -> None:
         raise typer.Exit()
 
 
-@app.callback()
+def _is_terminal() -> bool:
+    return sys.stdin.isatty()
+
+
+@app.callback(invoke_without_command=True)
 def main(
+    ctx: typer.Context,
     _version: Annotated[
         bool,
         typer.Option("--version", callback=_print_version, is_eager=True, help="Show the version and exit."),
     ] = False,
 ) -> None:
-    """A coding agent in your terminal that runs on free LLM tiers."""
+    """A coding agent in your terminal that runs on free LLM tiers.
+
+    Without a command, start an interactive session that remembers the conversation: Ctrl-C cancels an answer,
+    Ctrl-D or /exit leaves. Without a terminal, show this help.
+    """
+    if ctx.invoked_subcommand is not None:
+        return
+    if not _is_terminal():
+        typer.echo(ctx.get_help())
+        raise typer.Exit(2)
+    try:
+        models = load_config().models()
+    except ConfigError as error:
+        typer.echo(error, err=True)
+        raise typer.Exit(1) from None
+    with http_client() as client:
+        build = partial(
+            agent.build_agent,
+            chat_model=lambda model: chat_model(model, client),
+            state=State(),
+            catalog=load_catalog(client, _clock()),
+            clock=_clock,
+        )
+        Session(models, build, create_output()).run(PromptSession())
 
 
 def _clock() -> datetime:

@@ -253,7 +253,7 @@ def test_a_bad_key_skips_every_model_of_that_provider_for_the_run_without_a_cool
     assert run.state.cooldown(GEMINI, NOW) is None
     [notice] = run.notices
     assert notice.startswith(f"{GEMINI}: gemini refused the call: check the key or the account")
-    assert "not using gemini for the rest of this run" in notice
+    assert "not using gemini until TerLLM starts again" in notice
     assert notice.endswith(f"Using {STRONG}.")
 
 
