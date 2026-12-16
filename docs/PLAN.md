@@ -90,7 +90,7 @@ One module per concern, and one way to do each thing. A module does not reach in
 | Module | Holds |
 | --- | --- |
 | `cli.py` | The `typer` commands. Wiring only, no logic. |
-| `keys.py` | Reading and storing keys (keychain, then environment) and redaction. |
+| `keys.py` | Reading and storing keys (keychain, then environment), redaction, and escaping text for the terminal. |
 | `config.py` | Loading `config.json` and resolving the priority list. |
 | `limits.py` | Pure functions: reset times and failure classes from status, headers and body. No I/O, no LangChain. |
 | `catalog.py` | The models.dev catalogue and its daily cache. |
