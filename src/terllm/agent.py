@@ -4,8 +4,9 @@ With `can_change`, the agent also gets the tools that change things (`tools.chan
 and other instructions, and `HumanInTheLoopMiddleware` pauses the run before any of them runs. It needs a
 checkpointer: the run stops with an interrupt, one per model turn, listing the calls to approve, and goes on with
 `Command(resume={"decisions": [...]})` on the same thread, one `approve` or `reject` per call in order. A rejected
-call is not run; the agent gets the rejection as the tool's result and can try another way. Without `can_change`,
-as for `ask`, which cannot ask, the agent only reads.
+call is not run; the agent gets the rejection as the tool's result and can try another way. Such an agent also keeps
+its plan as a to-do list (`TodoListMiddleware`), shown before the changes it leads to. Without `can_change`, as for
+`ask`, which cannot ask, the agent only reads and keeps no list.
 
 `create_agent` needs a model of its own, but the failover replaces it on every call; the first model whose provider
 has a key serves, and finding none means no key is set at all.
@@ -18,9 +19,13 @@ The middleware, outermost first:
   requests: the failover's attempts at other models within one step are one call.
 - `ToolCallLimitMiddleware` stops a run when its tool calls would pass `TOOL_CALL_LIMIT` (parallel calls count one
   each), before any of them runs.
+- `TodoListMiddleware`, with `can_change` only, gives the agent `write_todos` and adds `TODO_PROMPT` to the system
+  prompt, outside the failover, so the failover sizes the request with it. `TODO_PROMPT` and `TODO_TOOL_DESCRIPTION`
+  replace the middleware's own texts, which would add about 1.5k tokens to every call on a free tier. The list is
+  kept in the state (`todos`), in a session across turns.
 - `FreeTierFailover` wraps every model call.
-- `ToolCallLines` sends one line per tool call to `notify`, the same `notify` as the failover's notices, so both
-  arrive in the order they happen.
+- `ToolCallLines` sends one line per tool call, or the to-do list whenever `write_todos` changes it, to `notify`,
+  the same `notify` as the failover's notices, so both arrive in the order they happen.
 
 Both limits count per run, that is per question, and raise at the limit (`exit_behavior="error"`); `answer` turns
 that into `CallLimitReached`, whose message says which limit was reached. A run stopped there leaves nothing to keep:
@@ -35,7 +40,12 @@ from datetime import datetime
 from pathlib import Path
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import HumanInTheLoopMiddleware, ModelCallLimitMiddleware, ToolCallLimitMiddleware
+from langchain.agents.middleware import (
+    HumanInTheLoopMiddleware,
+    ModelCallLimitMiddleware,
+    TodoListMiddleware,
+    ToolCallLimitMiddleware,
+)
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
 from langchain_core.language_models import BaseChatModel
@@ -82,6 +92,22 @@ CHANGING_PROMPT = _PROMPT.format(
     ),
 )
 
+TODO_PROMPT = """## To-do list
+
+Your goal with `write_todos` is to show the user your plan for work of several steps and how far along it is.
+
+Rules:
+- Keep a list only for work of several steps; answer a simple question directly.
+- Write the list before the work starts, and update it as each item finishes.
+- Keep at most one item in progress.
+- Call `write_todos` at most once per turn.
+- Give the answer itself in a message after the last update; a finished list is not an answer."""
+
+TODO_TOOL_DESCRIPTION = (
+    "Replace your to-do list for work of several steps. Each item has its content and a status: pending, "
+    "in_progress or completed."
+)
+
 
 class CallLimitReached(Exception):
     """The agent stopped at a call limit before it answered; the message says which one."""
@@ -106,21 +132,26 @@ def build_agent(
     With a `checkpointer`, the agent keeps each thread's conversation in it; `refused` is passed to
     `FreeTierFailover`, so the providers that refused their key stay skipped, and so is `answered`, which receives the
     model of each model call that succeeded. With `can_change`, it can also edit files and run commands, each after an
-    approval, which needs the `checkpointer`. Raises `KeysError` when no provider in `models` has a key.
+    approval, which needs the `checkpointer`, and keeps a to-do list. Raises `KeysError` when no provider in `models`
+    has a key.
     """
     tools = folder_tools(root)
-    middleware = [
-        ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),
-        ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="error"),
-        FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered),
-        ToolCallLines(notify),
-    ]
+    approval, planning = [], []
     if can_change:
         changes = change_tools(root)
         tools += changes
-        middleware.insert(
-            0, HumanInTheLoopMiddleware({tool.name: {"allowed_decisions": ["approve", "reject"]} for tool in changes})
-        )
+        approval = [
+            HumanInTheLoopMiddleware({tool.name: {"allowed_decisions": ["approve", "reject"]} for tool in changes})
+        ]
+        planning = [TodoListMiddleware(system_prompt=TODO_PROMPT, tool_description=TODO_TOOL_DESCRIPTION)]
+    middleware = [
+        *approval,
+        ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),
+        ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="error"),
+        *planning,
+        FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered),
+        ToolCallLines(notify),
+    ]
     return create_agent(
         model=_first_with_key(models, chat_model),
         tools=tools,

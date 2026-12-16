@@ -106,8 +106,8 @@ def test_each_ask_gets_its_own_failover(tmp_path):
     assert answer == "From Gemini."
 
 
-@pytest.mark.parametrize("prompt", [agent.SYSTEM_PROMPT, agent.CHANGING_PROMPT])
-def test_the_system_prompts_state_rules_not_numbered_steps(prompt):
+@pytest.mark.parametrize("prompt", [agent.SYSTEM_PROMPT, agent.CHANGING_PROMPT, agent.TODO_PROMPT])
+def test_the_prompts_state_rules_not_numbered_steps(prompt):
     assert not re.search(r"^\s*\d+[.)]", prompt, re.MULTILINE)
 
 
@@ -349,3 +349,94 @@ def test_a_turn_past_the_tool_call_limit_stops_before_asking(tmp_path):
         agent.answer(built, "Touch it.", THREAD)
 
     assert not CHANGED["shell"](root)
+
+
+def writing_todos(number: int, *todos: tuple[str, str]) -> AIMessage:
+    return calling(tool_call("write_todos", number, todos=[{"content": c, "status": s} for c, s in todos]))
+
+
+def test_the_plan_is_shown_before_an_edit_waits_for_approval_and_again_when_an_item_is_done(tmp_path):
+    replies = [
+        writing_todos(0, ("Edit main.py", "in_progress"), ("Say what changed", "pending")),
+        calling(EDIT),
+        writing_todos(1, ("Edit main.py", "completed"), ("Say what changed", "in_progress")),
+        writing_todos(2, ("Edit main.py", "completed"), ("Say what changed", "in_progress")),
+        "It prints bye now.",
+    ]
+    built, root, notices = changing(tmp_path, FakeChatModel(messages=iter(replies)))
+
+    [request] = start(built)
+
+    assert request["name"] == "edit_file"
+    assert notices == ["Plan:\n  [~] Edit main.py\n  [ ] Say what changed"]
+
+    messages = decide(built, "approve")["messages"]
+
+    assert CHANGED["edit_file"](root)
+    assert messages[-1].content == "It prints bye now."
+    assert notices == [
+        "Plan:\n  [~] Edit main.py\n  [ ] Say what changed",
+        "edit_file main.py",
+        "Plan:\n  [x] Edit main.py\n  [~] Say what changed",
+    ]
+
+
+def test_the_plan_marks_each_status_and_hides_keys(tmp_path, monkeypatch):
+    key = "test-key-not-real"
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    replies = [
+        writing_todos(0, ("Done", "completed"), (f"Use {key}", "in_progress"), ("Later", "pending")),
+        writing_todos(1),
+        "Done.",
+    ]
+    built, _, notices = changing(tmp_path, FakeChatModel(messages=iter(replies)))
+
+    built.invoke({"messages": [HumanMessage("Plan it.")]}, THREAD)
+
+    assert notices == ["Plan:\n  [x] Done\n  [~] Use [REDACTED]\n  [ ] Later", "Plan cleared."]
+
+
+def test_a_list_the_tool_rejects_shows_nothing(tmp_path):
+    rejected = calling(tool_call("write_todos", todos=[{"content": "Read", "status": "started"}]))
+    model = FakeChatModel(messages=iter([rejected, "Done."]))
+    built, _, notices = changing(tmp_path, model)
+
+    built.invoke({"messages": [HumanMessage("Plan it.")]}, THREAD)
+
+    assert notices == []
+    [result] = [message for message in model.calls[1] if isinstance(message, ToolMessage)]
+    assert result.status == "error"
+
+
+@pytest.mark.parametrize("can_change", [False, True])
+def test_only_an_agent_that_can_change_keeps_a_list_with_its_short_instructions(tmp_path, can_change):
+    bound = []
+
+    class ToolsSeen(FakeChatModel):
+        def bind_tools(self, tools, **kwargs):
+            bound.extend(tools)
+            return self
+
+    model = ToolsSeen(messages=iter(["Done."]))
+    built = agent.build_agent(
+        [GEMINI],
+        lambda model_id: model,
+        State(tmp_path / "state.json"),
+        Catalog({}),
+        lambda: NOW,
+        [].append,
+        tmp_path,
+        InMemorySaver(),
+        can_change=can_change,
+    )
+
+    built.invoke({"messages": [HumanMessage("Hi.")]}, THREAD)
+
+    descriptions = {tool.name: tool.description for tool in bound}
+    system = model.calls[0][0].text
+    if can_change:
+        assert descriptions["write_todos"] == agent.TODO_TOOL_DESCRIPTION
+        assert system == f"{agent.CHANGING_PROMPT}\n\n{agent.TODO_PROMPT}"
+    else:
+        assert "write_todos" not in descriptions
+        assert system == agent.SYSTEM_PROMPT

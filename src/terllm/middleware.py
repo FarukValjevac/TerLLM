@@ -1,4 +1,5 @@
-"""TerLLM's own middleware: `FreeTierFailover`, and `ToolCallLines`, which shows each tool call on a line of its own.
+"""TerLLM's own middleware: `FreeTierFailover`, and `ToolCallLines`, which shows each tool call on a line of its own
+and the agent's to-do list whenever it changes.
 
 `FreeTierFailover` picks a free model for every model call and moves on when one fails.
 
@@ -48,6 +49,7 @@ from datetime import datetime
 
 import openai
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse, ToolCallRequest
+from langchain.agents.middleware.todo import Todo
 from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
@@ -59,6 +61,9 @@ from terllm.config import ModelId
 from terllm.keys import KeysError, redact
 from terllm.limits import TIMEOUT, Failure, FailureKind, classify_failure
 from terllm.state import State
+
+WRITE_TODOS = "write_todos"
+TODO_MARKERS = {"pending": "[ ]", "in_progress": "[~]", "completed": "[x]"}
 
 
 class NoModelAvailable(Exception):
@@ -258,6 +263,10 @@ class ToolCallLines(AgentMiddleware):
 
     The main argument is the first one of the tool's own parameters that the call gives (the path of `read_file`, the
     pattern of a search), with its whitespace collapsed so the line stays one line. Tool results are never shown.
+
+    `write_todos` (from `TodoListMiddleware`) gets no such line: once it has written the list and the list differs
+    from the one in the state, the new list goes to `notify` instead, one line per item marked to do, in progress or
+    done, redacted. A call the tool rejects writes nothing and shows nothing.
     """
 
     def __init__(self, notify: Callable[[str], None]) -> None:
@@ -268,8 +277,19 @@ class ToolCallLines(AgentMiddleware):
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], ToolMessage | Command]
     ) -> ToolMessage | Command:
         call = request.tool_call
+        if call["name"] == WRITE_TODOS:
+            result = handler(request)
+            if isinstance(result, Command) and (todos := result.update["todos"]) != request.state.get("todos"):
+                self._notify(redact(_plan(todos)))
+            return result
         arguments = call["args"]
         names = [name for name in request.tool.args if name in arguments] if request.tool else list(arguments)
         main = " ".join(str(arguments[names[0]]).split()) if names else ""
         self._notify(redact(f"{call['name']} {main}".rstrip()))
         return handler(request)
+
+
+def _plan(todos: list[Todo]) -> str:
+    if not todos:
+        return "Plan cleared."
+    return "\n".join(["Plan:", *(f"  {TODO_MARKERS[todo['status']]} {todo['content']}" for todo in todos)])
