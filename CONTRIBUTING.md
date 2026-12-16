@@ -124,12 +124,13 @@ publish a release or push a tag.
 Publishing the draft starts `release.yml`. It stops when the tag is not `v` plus the `version` in `pyproject.toml`,
 runs the tests and builds with `uv build`. The `pypi` environment then waits for the maintainer's approval and
 publishes with PyPI trusted publishing: no token is stored anywhere. Next, `uvx terllm@<version> --version` must work
-on Linux and macOS; it retries for five minutes while PyPI's index catches up. Last, the `homebrew` job asks for the
-`pypi` approval once more, writes `Formula/terllm.rb` in [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap)
-from the release on PyPI with freshly resolved resources, commits only when the formula changed, and checks
-`brew install FarukValjevac/tap/terllm` on Linux. If a run fails before publishing, fix it and run `release.yml` by
-hand on the tag (Actions, "Run workflow", use workflow from: the tag). If only `homebrew` fails, re-run that job: a
-second run for the same version changes nothing that is already right.
+on Linux and macOS; it retries for five minutes while PyPI's index catches up. Then `homebrew-formula` writes
+`Formula/terllm.rb` from the release on PyPI with freshly resolved resources, and it must install from source and pass
+`brew test` on Linux and macOS. Last, `homebrew-publish` asks for the `pypi` approval once more and pushes the formula
+to [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap) when it changed; only this job, which runs no package
+code, sees `PACKAGES_TOKEN`. If a run fails before publishing, fix it and run `release.yml` by hand on the tag
+(Actions, "Run workflow", use workflow from: the tag). If only a Homebrew job fails, re-run it: a second run for the
+same version commits nothing unless a dependency was released in between.
 
 Once, before the first release: on pypi.org, add a pending trusted publisher for the project `terllm` with owner
 `FarukValjevac`, repository `TerLLM`, workflow `release.yml` and environment `pypi`. Add `PACKAGES_TOKEN`, a
