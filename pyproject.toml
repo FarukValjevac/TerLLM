@@ -9,10 +9,8 @@ authors = [{ name = "Faruk Valjevac" }]
 requires-python = ">=3.13"
 dependencies = [
     "filelock>=4.6.1",
-    "httpx>=0.29.0",
     "httpx2>=2.18.1",
     "keyring>=25.7.0",
-    "langchain>=1.7.0",
     "langchain-openai>=1.8.10",
     "platformdirs>=4.15.0",
     "typer>=0.20",
@@ -31,7 +29,6 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9",
-    "respx>=0.23.1",
     "ruff>=0.14",
 ]
 

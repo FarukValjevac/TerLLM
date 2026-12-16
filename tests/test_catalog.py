@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 
 from terllm import files
@@ -23,16 +23,12 @@ def path(tmp_path):
     return tmp_path / "cache" / "models.dev.json"
 
 
-@pytest.fixture
-def client():
-    with httpx.Client() as client:
-        yield client
+def test_fetches_the_catalogue_and_caches_only_terllm_providers(serve, path):
+    server = serve(httpx2.Response(200, json=RECORDED))
 
+    catalog = load_catalog(server.client, MORNING, path)
 
-def test_fetches_the_catalogue_and_caches_only_terllm_providers(respx_mock, client, path):
-    respx_mock.get(URL).respond(json=RECORDED)
-
-    catalog = load_catalog(client, MORNING, path)
+    assert [(request.method, str(request.url)) for request in server.requests] == [("GET", URL)]
 
     assert "anthropic" in RECORDED
     assert catalog.data == CATALOGUE
@@ -41,26 +37,25 @@ def test_fetches_the_catalogue_and_caches_only_terllm_providers(respx_mock, clie
     assert [p.name for p in path.parent.iterdir()] == [path.name]
 
 
-def test_a_second_call_on_the_same_utc_day_reads_the_cache(respx_mock, client, path):
-    route = respx_mock.get(URL).respond(json=CATALOGUE)
+def test_a_second_call_on_the_same_utc_day_reads_the_cache(serve, path):
+    server = serve(httpx2.Response(200, json=CATALOGUE))
 
-    load_catalog(client, MORNING, path)
-    catalog = load_catalog(client, NIGHT, path)
+    load_catalog(server.client, MORNING, path)
+    catalog = load_catalog(server.client, NIGHT, path)
 
-    assert route.call_count == 1
+    assert len(server.requests) == 1
     assert catalog.lookup(GLM) == ModelInfo(1048576, 131072, True)
 
 
-def test_the_first_call_after_midnight_utc_fetches_again(respx_mock, client, path):
+def test_the_first_call_after_midnight_utc_fetches_again(serve, path):
     newer = json.loads(json.dumps(CATALOGUE))
     newer["google"]["models"]["gemini-4-hydrogen"]["limit"]["output"] = 1
-    route = respx_mock.get(URL)
-    route.side_effect = [httpx.Response(200, json=CATALOGUE), httpx.Response(200, json=newer)]
+    server = serve(httpx2.Response(200, json=CATALOGUE), httpx2.Response(200, json=newer))
 
-    load_catalog(client, NIGHT, path)
-    catalog = load_catalog(client, NEXT_DAY, path)
+    load_catalog(server.client, NIGHT, path)
+    catalog = load_catalog(server.client, NEXT_DAY, path)
 
-    assert route.call_count == 2
+    assert len(server.requests) == 2
     assert catalog.lookup(HYDROGEN).output == 1
     assert json.loads(path.read_text(encoding="utf-8"))["fetched_at"] == NEXT_DAY.isoformat()
 
@@ -68,50 +63,50 @@ def test_the_first_call_after_midnight_utc_fetches_again(respx_mock, client, pat
 @pytest.mark.parametrize(
     "failure",
     [
-        httpx.ConnectError("offline"),
-        httpx.ReadTimeout("slow"),
-        httpx.Response(503),
-        httpx.Response(200, text="<html>not json</html>"),
-        httpx.Response(200, json=["not", "an", "object"]),
+        httpx2.ConnectError("offline"),
+        httpx2.ReadTimeout("slow"),
+        httpx2.Response(503),
+        httpx2.Response(200, text="<html>not json</html>"),
+        httpx2.Response(200, json=["not", "an", "object"]),
     ],
 )
-def test_a_failed_fetch_falls_back_to_an_old_cache(respx_mock, client, path, failure):
-    respx_mock.get(URL).mock(side_effect=[httpx.Response(200, json=CATALOGUE), failure])
-    load_catalog(client, NIGHT, path)
+def test_a_failed_fetch_falls_back_to_an_old_cache(serve, path, failure):
+    server = serve(httpx2.Response(200, json=CATALOGUE), failure)
+    load_catalog(server.client, NIGHT, path)
 
-    catalog = load_catalog(client, NEXT_DAY, path)
+    catalog = load_catalog(server.client, NEXT_DAY, path)
 
     assert catalog.lookup(HYDROGEN) == ModelInfo(1048576, 65536, True)
     assert json.loads(path.read_text(encoding="utf-8"))["fetched_at"] == NIGHT.isoformat()
 
 
-def test_offline_without_a_cache_every_model_is_unknown(respx_mock, client, path):
-    respx_mock.get(URL).mock(side_effect=httpx.ConnectError("offline"))
+def test_offline_without_a_cache_every_model_is_unknown(serve, path):
+    server = serve(httpx2.ConnectError("offline"))
 
-    catalog = load_catalog(client, MORNING, path)
+    catalog = load_catalog(server.client, MORNING, path)
 
     assert catalog.lookup(HYDROGEN) is None
     assert catalog.lookup(GLM) is None
     assert not path.exists()
 
 
-def test_a_cache_folder_that_cannot_be_created_still_gives_the_catalogue(respx_mock, client, tmp_path):
+def test_a_cache_folder_that_cannot_be_created_still_gives_the_catalogue(serve, tmp_path):
     (tmp_path / "cache").write_text("a file, not a folder", encoding="utf-8")
-    respx_mock.get(URL).respond(json=CATALOGUE)
+    server = serve(httpx2.Response(200, json=CATALOGUE))
 
-    catalog = load_catalog(client, MORNING, tmp_path / "cache" / "models.dev.json")
+    catalog = load_catalog(server.client, MORNING, tmp_path / "cache" / "models.dev.json")
 
     assert catalog.lookup(HYDROGEN) == ModelInfo(1048576, 65536, True)
 
 
-def test_a_failed_replace_removes_the_temp_file(respx_mock, client, path, monkeypatch):
+def test_a_failed_replace_removes_the_temp_file(serve, path, monkeypatch):
     def fail(source, target):
         raise OSError("disk full")
 
     monkeypatch.setattr(files.os, "replace", fail)
-    respx_mock.get(URL).respond(json=CATALOGUE)
+    server = serve(httpx2.Response(200, json=CATALOGUE))
 
-    catalog = load_catalog(client, MORNING, path)
+    catalog = load_catalog(server.client, MORNING, path)
 
     assert catalog.lookup(GLM) == ModelInfo(1048576, 131072, True)
     assert list(path.parent.iterdir()) == []
@@ -128,23 +123,23 @@ def test_a_failed_replace_removes_the_temp_file(respx_mock, client, path, monkey
         '{"fetched_at": "2026-12-14T00:00:00+00:00", "data": []}',
     ],
 )
-def test_a_corrupt_cache_counts_as_no_cache(respx_mock, client, path, content):
+def test_a_corrupt_cache_counts_as_no_cache(serve, path, content):
     path.parent.mkdir()
     path.write_text(content, encoding="utf-8")
-    route = respx_mock.get(URL).respond(json=CATALOGUE)
+    server = serve(httpx2.Response(200, json=CATALOGUE))
 
-    catalog = load_catalog(client, MORNING, path)
+    catalog = load_catalog(server.client, MORNING, path)
 
-    assert route.call_count == 1
+    assert len(server.requests) == 1
     assert catalog.lookup(HYDROGEN) is not None
 
 
-def test_a_corrupt_cache_while_offline_gives_unknown(respx_mock, client, path):
+def test_a_corrupt_cache_while_offline_gives_unknown(serve, path):
     path.parent.mkdir()
     path.write_bytes(b"\xff\xfe")
-    respx_mock.get(URL).mock(side_effect=httpx.ConnectError("offline"))
+    server = serve(httpx2.ConnectError("offline"))
 
-    assert load_catalog(client, MORNING, path).lookup(HYDROGEN) is None
+    assert load_catalog(server.client, MORNING, path).lookup(HYDROGEN) is None
 
 
 @pytest.mark.parametrize(
