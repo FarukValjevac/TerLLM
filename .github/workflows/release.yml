@@ -21,11 +21,11 @@ jobs:
           enable-cache: false
       - name: Tag matches the version in pyproject.toml
         env:
-          TAG: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
         run: |
           version=$(uv version --short)
-          if [ "$TAG" != "v$version" ]; then
-            echo "::error title=Release::Tag $TAG does not match version $version in pyproject.toml; nothing is published."
+          if [ "$REF" != "refs/tags/v$version" ]; then
+            echo "::error title=Release::$REF is not the tag v$version (pyproject.toml's version); nothing is published."
             exit 1
           fi
       - run: uv sync --locked
