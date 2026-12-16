@@ -146,6 +146,9 @@ def test_usage_does_not_reset_at_the_other_providers_midnight(path, model, utc_m
         ' "usage": {}}',
         '{"cooldowns": {}, "usage": {"nobody/x": {"day": "2026-12-14", "requests": 1}}}',
         '{"cooldowns": {}, "usage": {"gemini/x": {"day": "2026-12-14", "requests": "1"}}}',
+        '{"cooldowns": {"gemini/x": {"kind": "transient", "until": "2026-12-14T13:00:00+00:00", "is_estimate": "yes"}},'
+        ' "usage": {}}',
+        '{"cooldowns": {}, "usage": {"gemini/x": {"day": "2026-12-14", "requests": true}}}',
         '{"cooldowns": [], "usage": {}}',
     ],
 )
@@ -198,8 +201,8 @@ def spawn():
 
 def test_two_processes_writing_at_once_lose_no_update(path, spawn):
     State(path).record_request(GLM, NOW)
-    start = spawn.Barrier(2)
-    writers = [spawn.Process(target=_count_requests, args=(path, WRITES, start)) for _ in range(2)]
+    start = spawn.Barrier(2, timeout=30)
+    writers = [spawn.Process(target=_count_requests, args=(path, WRITES, start), daemon=True) for _ in range(2)]
     for writer in writers:
         writer.start()
     for writer in writers:
@@ -211,7 +214,7 @@ def test_two_processes_writing_at_once_lose_no_update(path, spawn):
 
 def test_a_process_killed_mid_write_leaves_the_file_readable(path, spawn):
     State(path).record_request(GLM, NOW)
-    writer = spawn.Process(target=_crash_while_writing, args=(path,))
+    writer = spawn.Process(target=_crash_while_writing, args=(path,), daemon=True)
     writer.start()
     writer.join(timeout=60)
 

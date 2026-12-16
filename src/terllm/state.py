@@ -79,17 +79,22 @@ def _time(text: str) -> datetime:
     return time
 
 
+def _typed[T](value: object, kind: type[T]) -> T:
+    if type(value) is not kind:
+        raise ValueError(f"expected {kind.__name__}")
+    return value
+
+
 def _parse(text: str) -> _Data:
     raw = json.loads(text)
     cooldowns = {
-        str(ModelId.parse(model)): Cooldown(FailureKind(c["kind"]), _time(c["until"]), c["is_estimate"] is True)
+        str(ModelId.parse(model)): Cooldown(FailureKind(c["kind"]), _time(c["until"]), _typed(c["is_estimate"], bool))
         for model, c in raw["cooldowns"].items()
     }
-    usage = {}
-    for model, u in raw["usage"].items():
-        if not isinstance(u["requests"], int):
-            raise ValueError("requests is not a number")
-        usage[str(ModelId.parse(model))] = _Usage(date.fromisoformat(u["day"]), u["requests"])
+    usage = {
+        str(ModelId.parse(model)): _Usage(date.fromisoformat(u["day"]), _typed(u["requests"], int))
+        for model, u in raw["usage"].items()
+    }
     return _Data(cooldowns, usage)
 
 
