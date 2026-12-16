@@ -12,6 +12,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import tool
+from langchain_openai.chat_models.base import OpenAIAPIContextOverflowError
 
 from terllm import middleware
 from terllm.catalog import Catalog
@@ -217,8 +218,22 @@ def test_a_model_the_catalogue_does_not_know_is_not_skipped(tmp_path):
     assert run.ask("x" * 1000) == "strong"
 
 
-def test_a_request_the_provider_rejects_skips_the_model_for_that_request_only(tmp_path):
-    run = Run(tmp_path, {GEMINI: [status_error("gemini_openai_400_too_large"), "gemini"], STRONG: ["strong"]})
+def context_overflow() -> OpenAIAPIContextOverflowError:
+    """What langchain-openai raises, without a status, when the provider says the context window is exceeded."""
+    return OpenAIAPIContextOverflowError(
+        message="Input tokens exceed the context window of this model.",
+        request=httpx2.Request("POST", URL),
+        body=None,
+    )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [status_error("gemini_openai_400_too_large"), context_overflow()],
+    ids=["400-too-large", "context-overflow"],
+)
+def test_a_request_the_provider_rejects_skips_the_model_for_that_request_only(tmp_path, error):
+    run = Run(tmp_path, {GEMINI: [error, "gemini"], STRONG: ["strong"]})
 
     assert run.ask() == "strong"
     assert run.state.cooldown(GEMINI, NOW) is None

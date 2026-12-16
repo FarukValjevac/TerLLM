@@ -16,9 +16,11 @@ On a failure the call is classified by `limits.classify_failure` and the next mo
 cooldown time (rate limited, model gone, transient) is recorded in the state; nothing is predicted, a model only
 cools down after it failed. A request at fault skips that model for this request only.
 
-What counts as a failure: `openai.APIStatusError` (its status, headers and full JSON body), `openai.APITimeoutError`
-and `openai.APIConnectionError` (status `TIMEOUT`), a `ValueError` whose argument is an error object (OpenRouter's
-error at the top of an HTTP 200), and an answer whose `finish_reason` is `"error"` (OpenRouter's error on a choice).
+What counts as a failure: `langchain_core`'s `ContextOverflowError` (langchain-openai raises it, sometimes without
+a status, when the provider says the context window is exceeded; it is a request at fault), `openai.APIStatusError`
+(its status, headers and full JSON body), `openai.APITimeoutError` and `openai.APIConnectionError` (status
+`TIMEOUT`), a `ValueError` whose argument is an error object (OpenRouter's error at the top of an HTTP 200), and an
+answer whose `finish_reason` is `"error"` (OpenRouter's error on a choice).
 Any other exception is a bug and propagates.
 
 Every attempt is counted with `State.record_request`. The state is only an optimisation: when it cannot be written
@@ -34,11 +36,12 @@ HTTP client and no file itself; it gets the models, the state, the catalogue and
 `wrap_model_call` exists, because the CLI calls `invoke` (no streaming in v1).
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 
 import openai
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
+from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.messages.utils import count_tokens_approximately
@@ -63,18 +66,20 @@ def _cooling(kind: FailureKind, until: datetime, is_estimate: bool, now: datetim
     return f"{kind} until {_when(until, is_estimate, now)}"
 
 
-def _failure_input(error: Exception) -> tuple[int, Mapping[str, str], object] | None:
-    """`classify_failure`'s status, headers and body for an exception, or None when it is not a model failure."""
+def _failure(error: Exception, provider: str, now: datetime) -> Failure | None:
+    """The failure an exception of a model call stands for, or None when it is not a model failure."""
+    if isinstance(error, ContextOverflowError):
+        return Failure(FailureKind.REQUEST_AT_FAULT, None, False, "the prompt is too large for this model, skipping it")
     if isinstance(error, openai.APIStatusError):
         try:
             body = error.response.json()
         except ValueError:
             body = None
-        return error.status_code, error.response.headers, body
+        return classify_failure(error.status_code, error.response.headers, body, provider, now)
     if isinstance(error, openai.APIConnectionError):
-        return TIMEOUT, {}, None
+        return classify_failure(TIMEOUT, {}, None, provider, now)
     if type(error) is ValueError and len(error.args) == 1 and isinstance(error.args[0], dict):
-        return 200, {}, {"error": error.args[0]}
+        return classify_failure(200, {}, {"error": error.args[0]}, provider, now)
     return None
 
 
@@ -132,11 +137,9 @@ class FreeTierFailover(AgentMiddleware):
             try:
                 response = handler(request.override(model=chat_model))
             except Exception as error:
-                failure_input = _failure_input(error)
-                if failure_input is None:
+                failure = _failure(error, model.provider, self._clock())
+                if failure is None:
                     raise
-                status, headers, body = failure_input
-                failure = classify_failure(status, headers, body, model.provider, self._clock())
             else:
                 if (answer := _error_answer(response)) is None:
                     self._last_used = model
