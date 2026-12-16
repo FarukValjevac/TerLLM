@@ -37,9 +37,8 @@ One instance serves one run, which is the life of one agent: one `terllm ask`, o
 builds its agent again. It keeps the notices already sent and the model used last across the turns of a session, so
 a session does not repeat that a model is cooling down, and says when it switches back. The providers that refused
 their key are kept in `refused`, which a session passes to each agent it builds, so a refused key is not tried again
-until TerLLM starts again. It opens no HTTP client and no file itself; it gets
-the models, the state, the catalogue and the clock. Only the sync `wrap_model_call` exists, because the CLI calls
-`invoke` (no streaming in v1).
+until TerLLM starts again. It opens no HTTP client and no file itself; it gets the models, the state, the catalogue
+and the clock. Only the sync `wrap_model_call` exists, because the CLI calls `invoke` (no streaming in v1).
 """
 
 from collections.abc import Callable, Sequence
