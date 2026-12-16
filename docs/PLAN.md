@@ -100,6 +100,7 @@ One module per concern, and one way to do each thing. A module does not reach in
 | `middleware.py` | `FreeTierFailover` and any other middleware of our own. |
 | `tools.py` | Every tool the agent can call. |
 | `agent.py` | `create_agent` with its model, tools, middleware and instructions. |
+| `session.py` | The interactive session: the prompt loop, its conversation on a checkpointer thread, and its output. |
 
 ## Out of scope for v1
 
