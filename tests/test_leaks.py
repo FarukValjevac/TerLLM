@@ -34,7 +34,7 @@ FAKE_KEYS = (KEYCHAIN_KEY, ENV_KEY, TYPED_KEY)
 
 # Command path -> invocations (arguments, stdin) that cover its success and error paths.
 INVOCATIONS = {
-    (): [([], "Where is main?\r/exit\r")],
+    (): [([], "Where is main?\r/models\r/status\r/model 1\rWhere is main?\r/exit\r")],
     ("key", "set"): [(["key", "set", "gemini"], f"{TYPED_KEY}\n"), (["key", "set", "openai"], f"{TYPED_KEY}\n")],
     ("key", "remove"): [(["key", "remove", "gemini"], None), (["key", "remove", "openrouter"], None)],
     ("ask",): [(["ask", "Where is main?"], None), (["ask"], "Where is main?\n")],
@@ -96,6 +96,7 @@ def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_
             result = CliRunner().invoke(cli.app, args)
         assert result.exit_code == 0
         assert "No model is available" in result.stdout, "the session row must reach the refused-key path"
+        assert result.stdout.count("HTTP 401") == 2, "the session's /models must reach the refused-key path"
     if args[:1] == ["ask"] and "--help" not in args:
         assert result.exit_code == 3, "the ask row must reach the refused-key path, where the key is echoed"
     if args[:1] == ["models"] and "--help" not in args:

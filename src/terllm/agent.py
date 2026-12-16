@@ -74,11 +74,13 @@ def build_agent(
     notify: Callable[[str], None],
     root: Path,
     checkpointer: BaseCheckpointSaver | None = None,
+    refused: dict[str, str] | None = None,
 ) -> CompiledStateGraph:
     """The agent over `models` in priority order, working in the folder `root`, with its own `FreeTierFailover` for
     as long as it lives.
 
-    With a `checkpointer`, the agent keeps each thread's conversation in it. Raises `KeysError` when no provider in
+    With a `checkpointer`, the agent keeps each thread's conversation in it; `refused` is passed to
+    `FreeTierFailover`, so the providers that refused their key stay skipped. Raises `KeysError` when no provider in
     `models` has a key.
     """
     return create_agent(
@@ -88,7 +90,7 @@ def build_agent(
         middleware=[
             ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),
             ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="error"),
-            FreeTierFailover(models, chat_model, state, catalog, clock, notify),
+            FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused),
             ToolCallLines(notify),
         ],
         checkpointer=checkpointer,
