@@ -8,3 +8,6 @@ build/
 *.egg-info/
 .env
 .DS_Store
+
+# Worktrees that coding agents create for parallel work
+.claude/worktrees/
