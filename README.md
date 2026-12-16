@@ -85,7 +85,9 @@ How failover works:
 - The reset time comes from the provider (`Retry-After`, the `x-ratelimit-*` headers, OpenRouter's reset time or
   Gemini's `retryDelay`). Without one, TerLLM waits 60 seconds and says it is an estimate.
 - Failures are told apart. Only a rate limit, a missing model or a server error puts a model on cooldown. A bad key
-  or a prompt that is too large is reported, and the model stays available.
+  is reported and its provider is skipped for the rest of the run; a prompt that is too large skips the model for
+  that request only. A model that the models.dev catalogue says is too small, or has no tool use, is skipped before
+  anything is sent.
 - Keys live in your OS keychain or in environment variables, never in a config file or a log.
 
 > **Privacy:** some free tiers, including Gemini's, may use your prompts to train models. TerLLM sends source code,

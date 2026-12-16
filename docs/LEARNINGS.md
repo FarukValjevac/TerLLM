@@ -9,6 +9,13 @@ prevents it (in `AGENTS.md`, an agent role, CI or the plan). Newest first. A few
 What happened, in one or two sentences. The rule now: <where it lives and what it says>.
 ```
 
+## 2026-12-16: LangChain's fallback middleware calls a limited model again on every call
+
+`ModelFallbackMiddleware` keeps no memory between calls: after a 429 it still tries the primary model first next
+time, and it falls back on any exception, bugs included. We took its shape (`wrap_model_call`, one
+`request.override(model=...)` per attempt, LangGraph's control-flow exceptions left alone) and not the rest. The rule now: `FreeTierFailover` falls
+back only on classified provider failures, keeps cooldowns in the state and starts each call at the top of the list.
+
 ## 2026-12-14: Green checks passed code a reviewer would reject (from an earlier project)
 
 An agent built a feature whose tests and lint were green, but the code had backend URLs hard-coded in twenty places,
