@@ -75,6 +75,16 @@ def redact(text: str) -> str:
     return text
 
 
+def shown(text: str) -> str:
+    """`text` redacted, with every character that is not printable escaped (`\\x1b`, `\\r`, `\\n`, a bidi override),
+    so it cannot move the cursor, change colours or fake a line on the terminal; tabs stay.
+
+    Everything TerLLM shows on a terminal but an answer goes through it: the changes to approve and every notice. It
+    escapes newlines too, so TerLLM's own line breaks are never in `text`: lines are shown one at a time.
+    """
+    return "".join(c if c.isprintable() or c == "\t" else repr(c)[1:-1] for c in redact(text))
+
+
 def _known_keys() -> set[str]:
     found = set()
     for provider, env_var in ENV_VARS.items():

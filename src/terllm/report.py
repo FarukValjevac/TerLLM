@@ -1,7 +1,8 @@
 """What `terllm models` and `terllm status` show, as text or JSON: the commands and the session print it the same way.
 
-Tables are plain text with left-aligned columns two spaces apart, the first row the header. Problems that do not
-stop a listing (a provider that fails, an old or missing catalogue) go to `notify`, one line each.
+Tables are plain text with left-aligned columns two spaces apart, the first row the header, every cell redacted
+and escaped (`keys.shown`); JSON stays the data as it is, its control characters escaped by JSON itself. Problems
+that do not stop a listing (a provider that fails, an old or missing catalogue) go to `notify`, one line each.
 """
 
 import json
@@ -12,7 +13,7 @@ import httpx2
 
 from terllm.catalog import Catalog
 from terllm.config import ModelId
-from terllm.keys import KeysError
+from terllm.keys import KeysError, shown
 from terllm.models import BASE_URLS, ListError, list_models
 from terllm.state import ModelStatus
 
@@ -20,6 +21,8 @@ Row = tuple[str, ...]
 
 
 def table(rows: Sequence[Row]) -> str:
+    """`rows` in aligned columns, every cell through `keys.shown`: a model ID comes from a provider."""
+    rows = [[shown(cell) for cell in row] for row in rows]
     widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
     return "\n".join(
         "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip() for row in rows

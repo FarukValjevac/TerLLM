@@ -124,16 +124,14 @@ def test_the_agent_reads_a_file_and_answers_from_it(tmp_path):
     assert "print('hello')" in result.content
 
 
-def test_a_tool_line_shows_the_main_argument_on_one_line_without_keys(tmp_path, monkeypatch):
-    key = "test-key-not-real"
-    monkeypatch.setenv("OPENROUTER_API_KEY", key)
-    search = tool_call("grep_search", pattern=f"def\n  main {key}", include="*.py")
+def test_a_tool_line_shows_the_main_argument_on_one_line(tmp_path):
+    search = tool_call("grep_search", pattern="def\n  main\r(", include="*.py")
     glob = tool_call("glob_search", path="/src", pattern="*.py")
     model = FakeChatModel(messages=iter([calling(search, glob), "None."]))
 
     _, notices = ask(tmp_path, lambda model_id: model)
 
-    assert sorted(notices) == ["glob_search *.py", "grep_search def main [REDACTED]"]
+    assert sorted(notices) == ["glob_search *.py", "grep_search def main ("]
 
 
 def looping(calls_per_turn: int) -> FakeChatModel:
@@ -310,10 +308,8 @@ def test_calls_of_one_turn_are_decided_together_in_order(tmp_path):
     assert sorted(notices) == ["edit_file main.py", "read_file main.py"]
 
 
-def test_a_tool_line_of_a_command_is_redacted_and_shows_no_file_contents(tmp_path, monkeypatch):
-    key = "test-key-not-real"
-    monkeypatch.setenv("OPENROUTER_API_KEY", key)
-    command = tool_call("shell", command=f"echo 'Authorization: Bearer {key}'\n  > /dev/null")
+def test_a_tool_line_of_a_command_is_one_line_and_shows_no_file_contents(tmp_path):
+    command = tool_call("shell", command="echo 'hi'\n  > /dev/null")
     model = FakeChatModel(messages=iter([calling(EDIT, command), "Done."]))
     built, _, notices = changing(tmp_path, model)
     start(built)
@@ -322,7 +318,7 @@ def test_a_tool_line_of_a_command_is_redacted_and_shows_no_file_contents(tmp_pat
 
     assert sorted(notices) == [
         "edit_file main.py",
-        "shell echo 'Authorization: Bearer [REDACTED]' > /dev/null",
+        "shell echo 'hi' > /dev/null",
     ]
 
 
@@ -359,6 +355,10 @@ def writing_todos(number: int, *todos: tuple[str, str]) -> AIMessage:
     return calling(todos_call(number, *todos))
 
 
+FIRST_PLAN = ["Plan:", "  [~] Edit main.py", "  [ ] Say what changed"]
+SECOND_PLAN = ["Plan:", "  [x] Edit main.py", "  [~] Say what changed"]
+
+
 def test_the_plan_is_shown_before_an_edit_waits_for_approval_and_again_when_an_item_is_done(tmp_path):
     replies = [
         writing_todos(0, ("Edit main.py", "in_progress"), ("Say what changed", "pending")),
@@ -372,16 +372,16 @@ def test_the_plan_is_shown_before_an_edit_waits_for_approval_and_again_when_an_i
     [request] = start(built)
 
     assert request["name"] == "edit_file"
-    assert notices == ["Plan:\n  [~] Edit main.py\n  [ ] Say what changed"]
+    assert notices == FIRST_PLAN
 
     messages = decide(built, "approve")["messages"]
 
     assert CHANGED["edit_file"](root)
     assert messages[-1].content == "It prints bye now."
     assert notices == [
-        "Plan:\n  [~] Edit main.py\n  [ ] Say what changed",
+        *FIRST_PLAN,
         "edit_file main.py",
-        "Plan:\n  [x] Edit main.py\n  [~] Say what changed",
+        *SECOND_PLAN,
     ]
 
 
@@ -395,15 +395,15 @@ def test_a_plan_written_with_an_edit_in_one_turn_is_shown_before_the_approval_an
     built, root, notices = changing(tmp_path, FakeChatModel(messages=iter(replies)))
 
     assert [request["name"] for request in start(built)] == ["edit_file"]
-    assert notices == ["Plan:\n  [~] Edit main.py\n  [ ] Say what changed"]
+    assert notices == FIRST_PLAN
 
     decide(built, "approve")
 
     assert CHANGED["edit_file"](root)
     assert notices == [
-        "Plan:\n  [~] Edit main.py\n  [ ] Say what changed",
+        *FIRST_PLAN,
         "edit_file main.py",
-        "Plan:\n  [x] Edit main.py\n  [~] Say what changed",
+        *SECOND_PLAN,
     ]
 
 
@@ -420,11 +420,9 @@ def test_parallel_lists_the_middleware_rejects_show_nothing(tmp_path):
     assert [message.status for message in results] == ["error", "error"]
 
 
-def test_the_plan_marks_each_status_and_hides_keys(tmp_path, monkeypatch):
-    key = "test-key-not-real"
-    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+def test_the_plan_is_one_notice_per_line_and_marks_each_status(tmp_path):
     replies = [
-        writing_todos(0, ("Done", "completed"), (f"Use {key}", "in_progress"), ("Later", "pending")),
+        writing_todos(0, ("Done", "completed"), ("Use it", "in_progress"), ("Later", "pending")),
         writing_todos(1),
         "Done.",
     ]
@@ -432,7 +430,7 @@ def test_the_plan_marks_each_status_and_hides_keys(tmp_path, monkeypatch):
 
     built.invoke({"messages": [HumanMessage("Plan it.")]}, THREAD)
 
-    assert notices == ["Plan:\n  [x] Done\n  [~] Use [REDACTED]\n  [ ] Later", "Plan cleared."]
+    assert notices == ["Plan:", "  [x] Done", "  [~] Use it", "  [ ] Later", "Plan cleared."]
 
 
 def test_a_list_the_tool_rejects_shows_nothing(tmp_path):

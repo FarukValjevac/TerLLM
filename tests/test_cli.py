@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 
 from terllm import agent, cli
 from terllm.cli import app
+from terllm.middleware import NoModelAvailable, PlanLines
 
 runner = CliRunner()
 
@@ -171,6 +172,56 @@ def test_ask_reads_the_current_folder_and_prints_tool_lines_and_notices_on_stder
     assert "def main(): ..." in json.loads(server.requests[-1].content)["messages"][-1]["content"]
 
 
+TRICK = "hi\x1b]0;pwned\x07\r‮fake"
+TRICK_SHOWN = "hi\\x1b]0;pwned\\x07\\r\\u202efake"
+
+
+def test_ask_prints_a_tool_line_redacted_and_escaped_on_stderr(ask_server, monkeypatch, tmp_path):
+    ask_server(NOT_FOUND)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    search = ToolCall(name="grep_search", args={"pattern": f"{TRICK} {KEY}"}, id="call")
+    replies = iter([AIMessage("", tool_calls=[search]), ANSWER])
+    monkeypatch.setattr(cli, "chat_model", lambda model, client: FakeChatModel(messages=replies))
+
+    result = runner.invoke(app, ["ask", "Where is main?"])
+
+    assert result.exit_code == 0
+    assert result.stdout == f"{ANSWER}\n"
+    assert result.stderr == "grep_search hi\\x1b]0;pwned\\x07 \\u202efake [REDACTED]\n"
+
+
+def test_a_plan_on_stderr_keeps_its_lines_and_each_item_is_redacted_and_escaped(monkeypatch, capsys):
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    todos = [{"content": f"Run {TRICK} {KEY}", "status": "in_progress"}, {"content": "Say so", "status": "pending"}]
+    plan = AIMessage("", tool_calls=[ToolCall(name="write_todos", args={"todos": todos}, id="call-plan")])
+
+    PlanLines(cli._notify).after_model({"messages": [plan]}, None)
+
+    assert capsys.readouterr().err == f"Plan:\n  [~] Run {TRICK_SHOWN} [REDACTED]\n  [ ] Say so\n"
+
+
+def test_ask_prints_an_error_line_by_line_with_its_control_characters_escaped(ask_server, monkeypatch, tmp_path):
+    ask_server(NOT_FOUND)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    error = NoModelAvailable(f"No model is available: {TRICK}\nsecond line {KEY}")
+    monkeypatch.setattr(cli, "chat_model", lambda model, client: FakeChatModel(messages=iter([error])))
+
+    result = runner.invoke(app, ["ask", "Where is main?"])
+
+    assert result.exit_code == 3
+    assert result.stdout == ""
+    assert result.stderr == f"No model is available: {TRICK_SHOWN}\nsecond line [REDACTED]\n"
+
+
+def test_a_key_error_holding_what_the_user_typed_is_printed_escaped(memory_keyring):
+    result = runner.invoke(app, ["key", "remove", TRICK])
+
+    assert result.exit_code == 1
+    assert result.stderr == f"Unknown provider '{TRICK_SHOWN}'. Known providers: gemini, openrouter.\n"
+
+
 def test_ask_stopped_at_a_call_limit_exits_4_with_the_reason_on_stderr(ask_server, monkeypatch, tmp_path):
     ask_server(NOT_FOUND)
     monkeypatch.chdir(tmp_path)
@@ -301,6 +352,23 @@ def test_models_prints_a_table_joined_with_the_catalogue(models_server):
     assert result.stdout == TABLE
     assert result.stderr == ""
     assert requests == [CATALOGUE_URL, GEMINI_MODELS, OPENROUTER_MODELS]
+
+
+EVIL_LIST = httpx2.Response(200, json={"data": [{"id": "evil/\x1b[2Jmodel\u202e:free"}]})
+
+
+def test_a_model_id_holding_control_characters_is_escaped_in_the_table_and_kept_in_json(models_server):
+    models_server(**{OPENROUTER_MODELS: EVIL_LIST})
+
+    table = runner.invoke(app, ["models"])
+    as_json = runner.invoke(app, ["models", "--json"])
+
+    assert table.exit_code == 0
+    assert table.stdout.splitlines()[-1] == "openrouter/evil/\\x1b[2Jmodel\\u202e:free  ?        ?"
+    assert "\x1b" not in table.stdout
+    assert "\x1b" not in as_json.stdout
+    [model] = json.loads(as_json.stdout)["providers"][1]["models"]
+    assert model["id"] == "openrouter/evil/\x1b[2Jmodel\u202e:free"
 
 
 def test_models_json_gives_the_same_data(models_server):

@@ -25,6 +25,7 @@ from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.limits import Failure, FailureKind
+from terllm.middleware import NoModelAvailable
 from terllm.session import COMMANDS, Session
 from terllm.state import State
 
@@ -456,6 +457,24 @@ def test_models_and_status_in_the_session_print_what_the_commands_print(terminal
     assert session.stdout == status.stdout + models.stderr + models.stdout
 
 
+def test_models_in_the_session_prints_a_model_id_escaped_as_the_command_does(terminal, monkeypatch):
+    def handle(request):
+        if request.url.path.endswith("/models") and "openrouter" in request.url.host:
+            return httpx2.Response(200, json={"data": [{"id": "evil/\x1b[2Jmodel:free"}]})
+        return httpx2.Response(404)
+
+    monkeypatch.setattr(cli, "_clock", lambda: NOW)
+    monkeypatch.setattr(cli, "http_client", lambda: httpx2.Client(transport=httpx2.MockTransport(handle)))
+    monkeypatch.setenv("OPENROUTER_API_KEY", "not-a-real-key")
+
+    models = CliRunner().invoke(cli.app, ["models"])
+    session = terminal("/models\r/exit\r")
+
+    assert "openrouter/evil/\\x1b[2Jmodel:free" in models.stdout
+    assert "\x1b" not in session.stdout
+    assert session.stdout == models.stderr + models.stdout
+
+
 def not_found(request):
     return httpx2.Response(404)
 
@@ -717,6 +736,43 @@ def test_the_plan_is_shown_dimmed_once_before_the_change_it_leads_to(tmp_path):
     assert (tmp_path / "notes.txt").read_text() == "bye\n"
 
 
+TRICK = "hi\x1b]0;pwned\x07\r‮fake"
+TRICK_SHOWN = "hi\\x1b]0;pwned\\x07\\r\\u202efake"
+
+
+def test_a_tool_line_and_a_plan_item_are_shown_redacted_and_escaped_and_the_plan_keeps_its_lines(tmp_path, monkeypatch):
+    key = "test-key-not-real"
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    todos = [{"content": f"Run {TRICK} {key}", "status": "in_progress"}, {"content": "Say so", "status": "pending"}]
+    plan = ToolCall(name="write_todos", args={"todos": todos}, id="call-plan")
+    shell = ToolCall(name="shell", args={"command": f"echo {TRICK} {key}"}, id="call-shell")
+    chat = Chat(tmp_path, {GEMINI: [AIMessage("", tool_calls=[plan, shell]), "Done."]})
+
+    chat.type(f"Run it.\ry\r{CTRL_D}")
+
+    assert chat.printed == [
+        "Plan:",
+        f"  [~] Run {TRICK_SHOWN} [REDACTED]",
+        "  [ ] Say so",
+        f"Run in {tmp_path}:",
+        f"  echo {TRICK_SHOWN} [REDACTED]",
+        "shell echo hi\\x1b]0;pwned\\x07 \\u202efake [REDACTED]",
+        "Done.",
+        BY_GEMINI,
+    ]
+    assert "\x1b" not in chat.out.getvalue()
+    assert "‮" not in chat.out.getvalue()
+
+
+def test_an_error_is_printed_line_by_line_with_its_control_characters_escaped(tmp_path):
+    error = NoModelAvailable(f"No model is available: {TRICK}\nsecond line")
+    chat = Chat(tmp_path, {GEMINI: [error]})
+
+    chat.type(f"Hi\r{CTRL_D}")
+
+    assert chat.printed == [f"No model is available: {TRICK_SHOWN}", "second line"]
+
+
 def test_a_change_is_asked_for_and_made_in_a_turn_after_a_cancelled_one(tmp_path):
     (tmp_path / "notes.txt").write_text("hello\n")
     replies = ["Hello.", KeyboardInterrupt(), AIMessage("", tool_calls=[EDIT]), "Changed it."]
@@ -741,3 +797,12 @@ def test_a_change_is_asked_for_and_made_in_a_turn_after_a_cancelled_one(tmp_path
         ("AIMessage", ""),
         ("ToolMessage", "Edited notes.txt."),
     ]
+
+
+def test_an_unknown_command_is_shown_escaped(tmp_path):
+    chat = Chat(tmp_path, {})
+
+    chat.type(f"/nope\u202e\r{CTRL_D}")
+
+    assert "Unknown command /nope\\u202e: /help lists the commands." in chat.printed
+    assert not any("\u202e" in line for line in chat.printed)

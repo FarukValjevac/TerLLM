@@ -62,7 +62,7 @@ def main(
     try:
         models = load_config().models()
     except ConfigError as error:
-        typer.echo(error, err=True)
+        _error(error)
         raise typer.Exit(1) from None
     state = State()
     root = Path.cwd()
@@ -91,7 +91,13 @@ def _clock() -> datetime:
 
 
 def _notify(line: str) -> None:
-    typer.echo(line, err=True)
+    typer.echo(keys.shown(line), err=True)
+
+
+def _error(error: Exception) -> None:
+    """Print `error` on stderr line by line, each line through `keys.shown`."""
+    for line in str(error).split("\n"):
+        _notify(line)
 
 
 @app.command()
@@ -122,13 +128,13 @@ def ask(
                 Path.cwd(),
             )
     except (ConfigError, keys.KeysError) as error:
-        typer.echo(error, err=True)
+        _error(error)
         raise typer.Exit(1) from None
     except NoModelAvailable as error:
-        typer.echo(error, err=True)
+        _error(error)
         raise typer.Exit(3) from None
     except agent.CallLimitReached as error:
-        typer.echo(error, err=True)
+        _error(error)
         raise typer.Exit(4) from None
     typer.echo(answer)
 
@@ -164,7 +170,7 @@ def key_set(provider: str) -> None:
             typer.echo(keys.PRIVACY_WARNINGS[provider], err=True)
         keys.store_key(provider, typer.prompt(f"{provider} API key", hide_input=True))
     except keys.KeysError as error:
-        typer.echo(error, err=True)
+        _error(error)
         raise typer.Exit(1) from None
     typer.echo(f"Stored the {provider} key in the OS keychain.")
 
@@ -175,7 +181,7 @@ def key_remove(provider: str) -> None:
     try:
         keys.delete_key(provider)
     except keys.KeysError as error:
-        typer.echo(error, err=True)
+        _error(error)
         raise typer.Exit(1) from None
     typer.echo(f"Removed the {provider} key from the OS keychain.")
 
@@ -191,6 +197,6 @@ def status(
     try:
         statuses = State().status(load_config().models(), _clock())
     except ConfigError as error:
-        typer.echo(error, err=True)
+        _error(error)
         raise typer.Exit(1) from None
     typer.echo(report.status_json(statuses) if as_json else report.status_table(statuses))
