@@ -143,11 +143,12 @@ def models_command(
         providers = [_provider(provider, client, catalog) for provider in BASE_URLS]
     if catalog.fetched_at is None:
         _notify("The models.dev catalogue could not be loaded: context size and tool support are unknown.")
-    elif (fetched_at := catalog.fetched_at.astimezone(UTC)).date() < now.date():
+    elif catalog.is_stale(now):
+        fetched_at = catalog.fetched_at.astimezone(UTC)
         _notify(f"The models.dev catalogue could not be refreshed: it is from {fetched_at:%Y-%m-%d %H:%M} UTC.")
     if as_json:
-        fetched_at = catalog.fetched_at.isoformat() if catalog.fetched_at else None
-        typer.echo(json.dumps({"catalogue_fetched_at": fetched_at, "providers": providers}, indent=2))
+        fetched = catalog.fetched_at.isoformat() if catalog.fetched_at else None
+        typer.echo(json.dumps({"catalogue_fetched_at": fetched, "providers": providers}, indent=2))
     else:
         typer.echo(_table(_model_rows(providers)))
     if all(entry["status"] != "ok" for entry in providers):

@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx2
@@ -181,3 +181,18 @@ def test_a_missing_or_odd_field_is_none(entry, info):
 @pytest.mark.parametrize("data", [{}, {"google": []}, {"google": {"models": []}}, {"google": {"models": {"m": 1}}}])
 def test_a_catalogue_of_an_unexpected_shape_gives_unknown(data):
     assert Catalog(data).lookup(ModelId("gemini", "m")) is None
+
+
+@pytest.mark.parametrize(
+    ("fetched_at", "stale"),
+    [
+        (MORNING, False),
+        (NIGHT, False),
+        (datetime(2026, 12, 13, 23, 59, 59, tzinfo=UTC), True),
+        (datetime(2026, 12, 14, 1, 0, tzinfo=timezone(timedelta(hours=2))), True),
+        (datetime(2026, 12, 13, 20, 0, tzinfo=timezone(timedelta(hours=-5))), False),
+        (None, True),
+    ],
+)
+def test_a_catalogue_is_stale_when_fetched_before_today_utc(fetched_at, stale):
+    assert Catalog({}, fetched_at).is_stale(NIGHT) is stale
