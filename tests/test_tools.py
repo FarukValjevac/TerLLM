@@ -1,6 +1,6 @@
 import pytest
 
-from terllm.tools import MAX_LINE_CHARS, MAX_LINES, MAX_RESULTS, FolderTools
+from terllm.tools import MAX_LINE_CHARS, MAX_LINES, MAX_RESULTS, folder_tools
 
 
 @pytest.fixture
@@ -20,7 +20,7 @@ def folder(tmp_path):
 
 
 def tools(root):
-    return {tool.name: tool for tool in FolderTools(root).tools}
+    return {tool.name: tool for tool in folder_tools(root)}
 
 
 def read(root, path, **arguments):
@@ -43,7 +43,8 @@ def test_the_agent_gets_one_read_and_two_search_tools(folder):
         ("bad\0name", "Refused: bad\0name is not inside the working folder."),
         ("missing.txt", "Not found: missing.txt"),
         ("/etc/passwd", "Not found: /etc/passwd"),
-        ("~/.ssh/id_rsa", "Not found: ~/.ssh/id_rsa"),
+        ("~/.ssh/id_rsa", "Refused: ~/.ssh/id_rsa may hold secrets."),
+        ("~/notes.txt", "Not found: ~/notes.txt"),
         ("", "Not a file: "),
         ("/", "Not a file: /"),
         ("src", "Not a file: src"),
@@ -171,3 +172,87 @@ def test_search_passes_on_its_own_messages(folder):
     assert search(folder, "glob_search", pattern="*.rs") == "No files found"
     assert search(folder, "grep_search", pattern="absent") == "No matches found"
     assert search(folder, "grep_search", pattern="(").startswith("Invalid regex pattern")
+
+
+def test_search_cuts_long_result_lines(folder):
+    (folder / "min.js").write_text("needle" + "x" * MAX_LINE_CHARS + "\n")
+
+    answer = search(folder, "grep_search", pattern="needle", output_mode="content").splitlines()
+
+    assert answer[0].startswith("/min.js:1:needle")
+    assert answer[0].endswith(" ... cut: 16 more characters")
+
+
+SECRET_FILES = [
+    ".env",
+    ".env.local",
+    "config/.env.production",
+    "server.pem",
+    "tls.key",
+    "id_rsa",
+    "id_rsa.pub",
+    "id_ed25519",
+    "id_ecdsa",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    "credentials.json",
+    "cert.p12",
+    "cert.pfx",
+    ".git/config",
+]
+
+
+@pytest.fixture
+def secrets(folder):
+    for name in SECRET_FILES:
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text("needle TOKEN\n")
+    (folder / "notes.txt").symlink_to(folder / ".env")
+    (folder / ".env.example").write_text("needle TOKEN=\n")
+    return folder
+
+
+@pytest.mark.parametrize("path", [*SECRET_FILES, "notes.txt", "/.env", "src/../.env"])
+def test_read_refuses_files_that_may_hold_secrets(secrets, path):
+    assert read(secrets, path) == f"Refused: {path} may hold secrets."
+
+
+def test_read_shows_secret_templates(secrets):
+    assert read(secrets, ".env.example") == "     1\tneedle TOKEN="
+
+
+@pytest.mark.parametrize(
+    ("output_mode", "answer"),
+    [
+        ("files_with_matches", "/.env.example"),
+        ("content", "/.env.example:1:needle TOKEN="),
+        ("count", "/.env.example:1"),
+    ],
+)
+def test_grep_never_shows_secret_files(secrets, output_mode, answer):
+    assert search(secrets, "grep_search", pattern="TOKEN", output_mode=output_mode) == answer
+
+
+def test_glob_never_shows_secret_files(secrets):
+    assert set(search(secrets, "glob_search", pattern="**/*").splitlines()) == {
+        "/.env.example",
+        "/README.md",
+        "/src/app.py",
+        "/src/inner_link.py",
+    }
+
+
+def test_confinement_holds_when_the_root_is_a_symlink(folder, tmp_path):
+    root = tmp_path / "root_link"
+    root.symlink_to(folder)
+
+    assert read(root, "src/app.py") == "     1\tprint('needle')"
+    assert read(root, "../outside/secret.txt") == "Refused: ../outside/secret.txt is not inside the working folder."
+    assert read(root, "link_file.txt") == "Refused: link_file.txt is not inside the working folder."
+    assert set(search(root, "glob_search", pattern="**/*").splitlines()) == {
+        "/README.md",
+        "/src/app.py",
+        "/src/inner_link.py",
+    }
+    assert "outside" not in search(root, "grep_search", pattern="needle", output_mode="content")
