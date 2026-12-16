@@ -13,8 +13,9 @@ The middleware, outermost first:
 - `ToolCallLines` sends one line per tool call to `notify`, the same `notify` as the failover's notices, so both
   arrive in the order they happen.
 
-Both limits count per run, that is per question, and end the run with an answer that says which limit was reached
-(`exit_behavior="end"`), so `ask` prints it and the session goes on with a conversation that is still valid.
+Both limits count per run, that is per question, and raise at the limit (`exit_behavior="error"`); `answer` turns
+that into `CallLimitReached`, whose message says which limit was reached. A run stopped there leaves nothing to keep:
+the session goes back to the turn before, as for any turn that did not finish.
 
 `build_agent` is the one way to build it: `ask` builds one per question, the session one per session (and again when
 its models change), with a checkpointer that keeps the conversation.
@@ -26,6 +27,8 @@ from pathlib import Path
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
+from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
@@ -58,6 +61,10 @@ Rules:
 - Write plain text or Markdown that reads well in a terminal."""
 
 
+class CallLimitReached(Exception):
+    """The agent stopped at a call limit before it answered; the message says which one."""
+
+
 def build_agent(
     models: Sequence[ModelId],
     chat_model: Callable[[ModelId], BaseChatModel],
@@ -79,8 +86,8 @@ def build_agent(
         tools=folder_tools(root),
         system_prompt=SYSTEM_PROMPT,
         middleware=[
-            ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="end"),
-            ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="end"),
+            ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),
+            ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="error"),
             FreeTierFailover(models, chat_model, state, catalog, clock, notify),
             ToolCallLines(notify),
         ],
@@ -91,9 +98,20 @@ def build_agent(
 def answer(agent: CompiledStateGraph, prompt: str, config: RunnableConfig | None = None) -> str:
     """Run `agent` on one prompt and return the text of its answer.
 
-    Raises `NoModelAvailable` when no model can answer.
+    Raises `NoModelAvailable` when no model can answer and `CallLimitReached` when the agent stops at a call limit.
     """
-    messages = agent.invoke({"messages": [HumanMessage(prompt)]}, config)["messages"]
+    try:
+        messages = agent.invoke({"messages": [HumanMessage(prompt)]}, config)["messages"]
+    except ModelCallLimitExceededError as error:
+        raise CallLimitReached(
+            f"Stopped: the agent used its {error.run_limit} model calls for one question without an answer. "
+            "Ask something narrower."
+        ) from None
+    except ToolCallLimitExceededError as error:
+        raise CallLimitReached(
+            f"Stopped: the agent reached its limit of {error.run_limit} tool calls for one question. "
+            "Ask something narrower."
+        ) from None
     return next(message for message in reversed(messages) if isinstance(message, AIMessage)).text
 
 
@@ -109,7 +127,8 @@ def ask(
 ) -> str:
     """Answer one prompt about the folder `root` with an agent of its own, which remembers nothing afterwards.
 
-    Raises `KeysError` when no provider in `models` has a key and `NoModelAvailable` when no model can answer.
+    Raises `KeysError` when no provider in `models` has a key, `NoModelAvailable` when no model can answer and
+    `CallLimitReached` when the agent stops at a call limit.
     """
     return answer(build_agent(models, chat_model, state, catalog, clock, notify, root), prompt)
 

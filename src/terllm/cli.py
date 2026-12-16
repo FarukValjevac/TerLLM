@@ -100,8 +100,8 @@ def ask(
     """Ask the agent about the current folder, which it reads and searches. The answer goes to stdout; notices about
     models and one line per tool call go to stderr.
 
-    Exit codes: 0 answered (or stopped at a call limit, which the answer says), 1 no key or an invalid config, 2 no
-    question, 3 no model available right now.
+    Exit codes: 0 answered, 1 no key or an invalid config, 2 no question, 3 no model available right now, 4 stopped
+    at a call limit.
     """
     if prompt is None or prompt == "-":
         prompt = typer.get_text_stream("stdin").read()
@@ -126,6 +126,9 @@ def ask(
     except NoModelAvailable as error:
         typer.echo(error, err=True)
         raise typer.Exit(3) from None
+    except agent.CallLimitReached as error:
+        typer.echo(error, err=True)
+        raise typer.Exit(4) from None
     typer.echo(answer)
 
 

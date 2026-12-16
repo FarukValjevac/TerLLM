@@ -1,17 +1,19 @@
 import json
 from datetime import UTC, datetime
 from importlib.metadata import version
+from itertools import repeat
 from pathlib import Path
 
 import httpx2
 import keyring
 import platformdirs
 import pytest
+from conftest import FakeChatModel
 from keyring.backends import fail
-from langchain_core.language_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, ToolCall
 from typer.testing import CliRunner
 
-from terllm import cli
+from terllm import agent, cli
 from terllm.cli import app
 
 runner = CliRunner()
@@ -120,7 +122,7 @@ def ask_server(tmp_path, monkeypatch, serve):
 )
 def test_ask_prints_only_the_answer_on_stdout(ask_server, monkeypatch, args, stdin):
     ask_server(NOT_FOUND)
-    monkeypatch.setattr(cli, "chat_model", lambda model, client: GenericFakeChatModel(messages=iter([ANSWER])))
+    monkeypatch.setattr(cli, "chat_model", lambda model, client: FakeChatModel(messages=iter([ANSWER])))
 
     result = runner.invoke(app, args, input=stdin)
 
@@ -167,6 +169,23 @@ def test_ask_reads_the_current_folder_and_prints_tool_lines_and_notices_on_stder
     assert second.startswith("gemini/gemini-x: rate limited until")
     assert second.endswith("Using openrouter/vendor/model:free.")
     assert "def main(): ..." in json.loads(server.requests[-1].content)["messages"][-1]["content"]
+
+
+def test_ask_stopped_at_a_call_limit_exits_4_with_the_reason_on_stderr(ask_server, monkeypatch, tmp_path):
+    ask_server(NOT_FOUND)
+    monkeypatch.chdir(tmp_path)
+    loop = AIMessage("", tool_calls=[ToolCall(name="glob_search", args={"pattern": "*.py"}, id="call")])
+    monkeypatch.setattr(cli, "chat_model", lambda model, client: FakeChatModel(messages=repeat(loop)))
+
+    result = runner.invoke(app, ["ask", "Where is main?"])
+
+    assert result.exit_code == 4
+    assert result.stdout == ""
+    assert result.stderr.splitlines()[-1] == (
+        f"Stopped: the agent used its {agent.MODEL_CALL_LIMIT} model calls for one question without an answer. "
+        "Ask something narrower."
+    )
+    assert "Traceback" not in result.stderr
 
 
 def test_ask_without_any_key_says_how_to_add_one(ask_server):

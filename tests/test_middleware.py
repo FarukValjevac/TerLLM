@@ -1,16 +1,15 @@
 import ast
 import json
 from datetime import UTC, datetime, timedelta
+from itertools import chain, repeat
 from pathlib import Path
-from typing import Any
 
 import httpx2
 import openai
 import pytest
+from conftest import FakeChatModel
 from langchain.agents import create_agent
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import tool
 from langchain_openai.chat_models.base import OpenAIAPIContextOverflowError
 
@@ -29,28 +28,6 @@ STRONG = ModelId("openrouter", "vendor/strong:free")
 GEMINI = ModelId("gemini", "gemini-middle")
 GEMINI_2 = ModelId("gemini", "gemini-small")
 WEAK = ModelId("openrouter", "vendor/weak:free")
-
-
-class ScriptedModel(BaseChatModel):
-    """A fake chat model that answers or raises from `replies` in turn, repeating the last one."""
-
-    replies: list[Any]
-    calls: int = 0
-
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-        reply = self.replies[min(self.calls, len(self.replies) - 1)]
-        self.calls += 1
-        if isinstance(reply, Exception):
-            raise reply
-        message = AIMessage(reply) if isinstance(reply, str) else reply
-        return ChatResult(generations=[ChatGeneration(message=message)])
-
-    def bind_tools(self, tools, **kwargs):
-        return self
-
-    @property
-    def _llm_type(self):
-        return "scripted"
 
 
 @tool
@@ -87,18 +64,21 @@ class Run:
         self.clock = Clock()
         self.state = State(tmp_path / "state.json")
         self.notices = []
-        self.models = {model: ScriptedModel(replies=replies) for model, replies in scripts.items()}
+        self.models = {
+            model: FakeChatModel(messages=chain(replies[:-1], repeat(replies[-1])))
+            for model, replies in scripts.items()
+        }
         self.no_key = no_key
         self.failover = FreeTierFailover(
             list(scripts), self._build, self.state, catalog or Catalog({}), self.clock, self.notices.append
         )
         self.agent = create_agent(
-            model=ScriptedModel(replies=[AssertionError("the agent's own model is never called")]),
+            model=FakeChatModel(messages=iter([AssertionError("the agent's own model is never called")])),
             tools=[read_file],
             middleware=[self.failover],
         )
         self.agent_without_tools = create_agent(
-            model=ScriptedModel(replies=[AssertionError("the agent's own model is never called")]),
+            model=FakeChatModel(messages=iter([AssertionError("the agent's own model is never called")])),
             middleware=[self.failover],
         )
 
@@ -112,7 +92,7 @@ class Run:
         return agent.invoke({"messages": [HumanMessage(text)]})["messages"][-1].content
 
     def calls(self, model):
-        return self.models[model].calls
+        return len(self.models[model].calls)
 
 
 def test_a_limit_switches_to_the_next_model_and_back_when_it_expires(tmp_path):
@@ -196,7 +176,9 @@ def test_a_request_too_large_for_the_catalogue_context_skips_the_model_without_a
 def test_the_size_counts_the_system_message(tmp_path):
     catalog = Catalog({"openrouter": {"models": {STRONG.model: {"limit": {"context": 50}}}}})
     run = Run(tmp_path, {STRONG: ["strong"], GEMINI: ["gemini"]}, catalog)
-    agent = create_agent(model=ScriptedModel(replies=["unused"]), system_prompt="x" * 1000, middleware=[run.failover])
+    agent = create_agent(
+        model=FakeChatModel(messages=iter(["unused"])), system_prompt="x" * 1000, middleware=[run.failover]
+    )
 
     assert agent.invoke({"messages": [HumanMessage("Hi")]})["messages"][-1].content == "gemini"
 

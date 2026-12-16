@@ -1,15 +1,12 @@
 import re
 from datetime import UTC, datetime
-from itertools import chain, count
-from typing import Any
+from itertools import count
 
 import httpx2
 import openai
 import pytest
-from langchain_core.language_models import GenericFakeChatModel
+from conftest import FakeChatModel
 from langchain_core.messages import AIMessage, SystemMessage, ToolCall, ToolMessage
-from langgraph.checkpoint.memory import InMemorySaver
-from pydantic import Field
 
 from terllm import agent
 from terllm.catalog import Catalog
@@ -21,20 +18,6 @@ from terllm.state import State
 NOW = datetime(2026, 12, 16, 9, tzinfo=UTC)
 GEMINI = ModelId("gemini", "gemini-middle")
 OPENROUTER = ModelId("openrouter", "vendor/model:free")
-
-
-class Recording(GenericFakeChatModel):
-    """A fake chat model that keeps the messages of every call and raises the exceptions among its replies."""
-
-    calls: list[Any] = Field(default_factory=list)
-
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-        self.calls.append(messages)
-        reply = next(self.messages)
-        if isinstance(reply, Exception):
-            raise reply
-        self.messages = chain([reply], self.messages)
-        return super()._generate(messages, stop, run_manager, **kwargs)
 
 
 def unauthorized() -> openai.AuthenticationError:
@@ -76,7 +59,7 @@ def ask(tmp_path, chat_model, models=(GEMINI, OPENROUTER), catalog=None):
 
 
 def test_the_answer_is_the_text_of_the_last_ai_message(tmp_path):
-    model = Recording(messages=iter([AIMessage(content=[{"type": "text", "text": "It prints "}, "hello."])]))
+    model = FakeChatModel(messages=iter([AIMessage(content=[{"type": "text", "text": "It prints "}, "hello."])]))
 
     answer, notices = ask(tmp_path, lambda model_id: model)
 
@@ -92,7 +75,7 @@ def test_a_provider_without_a_key_is_skipped(tmp_path):
     def chat_model(model_id):
         if model_id.provider == "gemini":
             raise KeysError("No gemini key.")
-        return GenericFakeChatModel(messages=iter(["From OpenRouter."]))
+        return FakeChatModel(messages=iter(["From OpenRouter."]))
 
     answer, notices = ask(tmp_path, chat_model)
 
@@ -112,7 +95,7 @@ def test_no_key_for_any_provider_names_every_provider(tmp_path):
 
 def test_each_ask_gets_its_own_failover(tmp_path):
     """A provider that refused its key in one run is tried again in the next."""
-    model = Recording(messages=iter([unauthorized(), "From Gemini."]))
+    model = FakeChatModel(messages=iter([unauthorized(), "From Gemini."]))
 
     with pytest.raises(NoModelAvailable, match="gemini"):
         ask(tmp_path, lambda model_id: model, models=(GEMINI,))
@@ -128,7 +111,7 @@ def test_the_system_prompt_states_rules_not_numbered_steps():
 def test_the_agent_reads_a_file_and_answers_from_it(tmp_path):
     (tmp_path / "project").mkdir()
     (tmp_path / "project" / "main.py").write_text("print('hello')\n")
-    model = Recording(messages=iter([calling(tool_call("read_file", path="main.py")), "It prints hello."]))
+    model = FakeChatModel(messages=iter([calling(tool_call("read_file", path="main.py")), "It prints hello."]))
 
     answer, notices = ask(tmp_path, lambda model_id: model)
 
@@ -142,32 +125,56 @@ def test_a_tool_line_shows_the_main_argument_on_one_line_without_keys(tmp_path, 
     key = "test-key-not-real"
     monkeypatch.setenv("OPENROUTER_API_KEY", key)
     search = tool_call("grep_search", pattern=f"def\n  main {key}", include="*.py")
-    model = Recording(messages=iter([calling(search, tool_call("glob_search", path="/src", pattern="*.py")), "None."]))
+    glob = tool_call("glob_search", path="/src", pattern="*.py")
+    model = FakeChatModel(messages=iter([calling(search, glob), "None."]))
 
     _, notices = ask(tmp_path, lambda model_id: model)
 
-    assert notices[1] == "glob_search *.py"
-    assert notices[0] == "grep_search def main [REDACTED]"
+    assert sorted(notices) == ["glob_search *.py", "grep_search def main [REDACTED]"]
+
+
+def looping(calls_per_turn: int) -> FakeChatModel:
+    """A model that calls `glob_search` `calls_per_turn` times at once on every turn and never answers."""
+    turns = (
+        calling(*(tool_call("glob_search", 100 * turn + n, pattern="*") for n in range(calls_per_turn)))
+        for turn in count()
+    )
+    return FakeChatModel(messages=turns)
 
 
 def test_an_agent_that_keeps_calling_a_tool_stops_at_the_model_call_limit(tmp_path):
-    looping = (calling(tool_call("glob_search", number, pattern="*.py")) for number in count())
-    model = Recording(messages=looping)
+    model = looping(1)
 
-    answer, notices = ask(tmp_path, lambda model_id: model)
+    with pytest.raises(agent.CallLimitReached) as stopped:
+        ask(tmp_path, lambda model_id: model)
 
-    assert answer == f"Model call limits exceeded: run limit ({agent.MODEL_CALL_LIMIT}/{agent.MODEL_CALL_LIMIT})"
+    assert str(stopped.value) == (
+        f"Stopped: the agent used its {agent.MODEL_CALL_LIMIT} model calls for one question without an answer. "
+        "Ask something narrower."
+    )
     assert len(model.calls) == agent.MODEL_CALL_LIMIT
-    assert notices == ["glob_search *.py"] * agent.MODEL_CALL_LIMIT
 
 
 def test_parallel_tool_calls_stop_at_the_tool_call_limit_before_running(tmp_path):
-    batches = (calling(*(tool_call("glob_search", 10 * turn + n, pattern="*") for n in range(7))) for turn in count())
-    model = Recording(messages=batches)
+    model = looping(7)
+    notices = []
 
-    answer, notices = ask(tmp_path, lambda model_id: model)
+    with pytest.raises(agent.CallLimitReached) as stopped:
+        agent.ask(
+            "Loop.",
+            [GEMINI],
+            lambda model_id: model,
+            State(tmp_path / "state.json"),
+            Catalog({}),
+            lambda: NOW,
+            notices.append,
+            tmp_path,
+        )
 
-    assert answer.startswith("Tool call limit reached: run limit exceeded")
+    assert str(stopped.value) == (
+        f"Stopped: the agent reached its limit of {agent.TOOL_CALL_LIMIT} tool calls for one question. "
+        "Ask something narrower."
+    )
     assert len(notices) == agent.TOOL_CALL_LIMIT // 7 * 7
     assert len(model.calls) < agent.MODEL_CALL_LIMIT
 
@@ -175,8 +182,8 @@ def test_parallel_tool_calls_stop_at_the_tool_call_limit_before_running(tmp_path
 def test_failover_notices_and_tool_lines_arrive_in_order(tmp_path):
     (tmp_path / "project").mkdir()
     (tmp_path / "project" / "main.py").write_text("print('hello')\n")
-    gemini = Recording(messages=iter([calling(tool_call("read_file", path="main.py")), rate_limited()]))
-    openrouter = Recording(messages=iter([calling(tool_call("grep_search", pattern="hello")), "It prints hello."]))
+    gemini = FakeChatModel(messages=iter([calling(tool_call("read_file", path="main.py")), rate_limited()]))
+    openrouter = FakeChatModel(messages=iter([calling(tool_call("grep_search", pattern="hello")), "It prints hello."]))
     models = {GEMINI: gemini, OPENROUTER: openrouter}
 
     answer, notices = ask(tmp_path, models.__getitem__)
@@ -192,41 +199,11 @@ def test_failover_notices_and_tool_lines_arrive_in_order(tmp_path):
 def test_a_model_without_tool_use_is_skipped_once_the_agent_has_tools(tmp_path):
     catalog = Catalog({"openrouter": {"models": {OPENROUTER.model: {"tool_call": False}}}})
     strong = ModelId("openrouter", "vendor/strong:free")
-    weak = Recording(messages=iter(["From the next model."]))
-    models = {OPENROUTER: Recording(messages=iter([])), strong: weak}
+    weak = FakeChatModel(messages=iter(["From the next model."]))
+    models = {OPENROUTER: FakeChatModel(messages=iter([])), strong: weak}
 
     answer, notices = ask(tmp_path, models.__getitem__, models=(OPENROUTER, strong), catalog=catalog)
 
     assert answer == "From the next model."
     assert notices == [f"{OPENROUTER}: it does not support tool use, skipped for this request. Using {strong}."]
     assert models[OPENROUTER].calls == []
-
-
-@pytest.mark.parametrize("calls_per_turn", [1, 7])
-def test_a_conversation_goes_on_after_a_limit(tmp_path, calls_per_turn):
-    """The next question of a session runs with fresh limits, and every earlier tool call has its result."""
-    looping = (
-        calling(*(tool_call("glob_search", 10 * turn + n, pattern="*") for n in range(calls_per_turn)))
-        for turn in count()
-    )
-    model = Recording(messages=looping)
-    built = agent.build_agent(
-        [GEMINI],
-        lambda model_id: model,
-        State(tmp_path / "state.json"),
-        Catalog({}),
-        lambda: NOW,
-        [].append,
-        tmp_path,
-        checkpointer=InMemorySaver(),
-    )
-    config = {"configurable": {"thread_id": "session"}}
-
-    assert "limit" in agent.answer(built, "Loop.", config)
-    model.messages = iter(["Done."])
-    assert agent.answer(built, "Now answer.", config) == "Done."
-    called = {
-        call["id"] for message in model.calls[-1] if isinstance(message, AIMessage) for call in message.tool_calls
-    }
-    answered = {message.tool_call_id for message in model.calls[-1] if isinstance(message, ToolMessage)}
-    assert called == answered
