@@ -4,13 +4,14 @@ from datetime import UTC, datetime, tzinfo
 from importlib.metadata import version
 from typing import Annotated
 
+import httpx2
 import typer
 
 from terllm import agent, keys
-from terllm.catalog import load_catalog
-from terllm.config import ConfigError, load_config
+from terllm.catalog import Catalog, load_catalog
+from terllm.config import ConfigError, ModelId, load_config
 from terllm.middleware import NoModelAvailable
-from terllm.models import chat_model, http_client
+from terllm.models import BASE_URLS, ListError, chat_model, http_client, list_models
 from terllm.state import ModelStatus, State
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
@@ -49,6 +50,14 @@ def _notify(line: str) -> None:
     typer.echo(line, err=True)
 
 
+def _table(rows: list[tuple[str, ...]]) -> str:
+    """Plain text with left-aligned columns two spaces apart; the first row is the header."""
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    return "\n".join(
+        "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip() for row in rows
+    )
+
+
 @app.command()
 def ask(
     prompt: Annotated[str | None, typer.Argument(help="The question; read from stdin when missing or '-'.")] = None,
@@ -80,6 +89,69 @@ def ask(
         typer.echo(error, err=True)
         raise typer.Exit(3) from None
     typer.echo(answer)
+
+
+def _provider(provider: str, client: httpx2.Client, catalog: Catalog) -> dict:
+    try:
+        found = list_models(provider, client)
+    except keys.KeysError:
+        return {"provider": provider, "status": "no key", "models": []}
+    except ListError as error:
+        _notify(f"{provider}: could not list models: {error}")
+        return {"provider": provider, "status": "failed", "models": []}
+    return {"provider": provider, "status": "ok", "models": [_model(model, catalog) for model in found]}
+
+
+def _model(model: ModelId, catalog: Catalog) -> dict:
+    info = catalog.lookup(model)
+    return {
+        "id": str(model),
+        "context": info.context if info else None,
+        "tool_call": info.tool_call if info else None,
+    }
+
+
+def _cell(value: int | bool | None) -> str:
+    if value is None:
+        return "?"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return str(value)
+
+
+def _model_rows(providers: list[dict]) -> list[tuple[str, ...]]:
+    rows = [("MODEL", "CONTEXT", "TOOLS")]
+    for entry in providers:
+        rows += [(model["id"], _cell(model["context"]), _cell(model["tool_call"])) for model in entry["models"]]
+        if not entry["models"]:
+            rows.append((entry["provider"], "no models" if entry["status"] == "ok" else entry["status"], ""))
+    return rows
+
+
+@app.command("models")
+def models_command(
+    as_json: Annotated[bool, typer.Option("--json", help="Print the same data as JSON.")] = False,
+) -> None:
+    """List the models your keys give access to (OpenRouter: only `:free`), with context size and tool support.
+
+    Context size and tool support come from the models.dev catalogue; `?` means it does not know. Problems go to
+    stderr. Exit codes: 0 when at least one provider listed its models, 1 otherwise.
+    """
+    now = _clock()
+    with http_client() as client:
+        catalog = load_catalog(client, now)
+        providers = [_provider(provider, client, catalog) for provider in BASE_URLS]
+    if catalog.fetched_at is None:
+        _notify("The models.dev catalogue could not be loaded: context size and tool support are unknown.")
+    elif (fetched_at := catalog.fetched_at.astimezone(UTC)).date() < now.date():
+        _notify(f"The models.dev catalogue could not be refreshed: it is from {fetched_at:%Y-%m-%d %H:%M} UTC.")
+    if as_json:
+        fetched_at = catalog.fetched_at.isoformat() if catalog.fetched_at else None
+        typer.echo(json.dumps({"catalogue_fetched_at": fetched_at, "providers": providers}, indent=2))
+    else:
+        typer.echo(_table(_model_rows(providers)))
+    if all(entry["status"] != "ok" for entry in providers):
+        raise typer.Exit(1)
 
 
 key_app = typer.Typer(no_args_is_help=True, help="Store or remove API keys in the OS keychain.")
@@ -161,6 +233,4 @@ def status(
         )
         for s in statuses
     ]
-    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
-    for row in rows:
-        typer.echo("  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip())
+    typer.echo(_table(rows))

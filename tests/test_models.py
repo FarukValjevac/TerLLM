@@ -8,7 +8,7 @@ import pytest
 from terllm import models
 from terllm.config import ModelId
 from terllm.keys import KeysError
-from terllm.models import BASE_URLS, TIMEOUT, chat_model
+from terllm.models import BASE_URLS, TIMEOUT, ListError, chat_model, list_models
 
 GEMINI_KEY = "gemini-key-not-real"
 OPENROUTER_KEY = "openrouter-key-not-real"
@@ -135,3 +135,78 @@ def test_no_other_module_has_a_base_url_or_builds_a_client_or_chat_model():
             *(u.rstrip("/") for u in BASE_URLS.values()),
         ):
             assert banned not in source, f"{path.name}: {banned}"
+
+
+MODEL_LISTS = Path(__file__).parent / "fixtures" / "models"
+
+
+def recorded_list(provider):
+    return json.loads((MODEL_LISTS / f"{provider}.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("provider", "url", "key", "expected"),
+    [
+        (
+            "gemini",
+            "https://generativelanguage.googleapis.com/v1beta/openai/models",
+            GEMINI_KEY,
+            ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-embedding-001", "imagen-4.0-generate-001"],
+        ),
+        (
+            "openrouter",
+            "https://openrouter.ai/api/v1/models",
+            OPENROUTER_KEY,
+            [
+                "google/gemma-4-31b-it:free",
+                "nvidia/nemotron-3-ultra-550b-a55b:free",
+                "scaledown/toolcall:free",
+                "z-ai/glm-5.3:free",
+            ],
+        ),
+    ],
+)
+def test_list_models_gives_terllm_ids_sorted_and_openrouter_only_free(serve, provider, url, key, expected):
+    server = serve(httpx2.Response(200, json=recorded_list(provider)))
+
+    found = list_models(provider, server.client)
+
+    assert found == [ModelId(provider, model) for model in expected]
+    [request] = server.requests
+    assert (request.method, str(request.url)) == ("GET", url)
+    assert request.headers["authorization"] == f"Bearer {key}"
+
+
+def test_list_models_without_a_key_sends_nothing(serve, memory_keyring):
+    memory_keyring.delete_password("terllm", "gemini")
+    server = serve(httpx2.Response(200, json=recorded_list("gemini")))
+
+    with pytest.raises(KeysError, match="GEMINI_API_KEY"):
+        list_models("gemini", server.client)
+
+    assert server.requests == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "message"),
+    [
+        (
+            httpx2.Response(401, json={"error": {"message": f"Invalid key {OPENROUTER_KEY}"}}),
+            'HTTP 401: {"error":{"message":"Invalid key [REDACTED]"}}',
+        ),
+        (httpx2.Response(500, text="An internal\n  error"), "HTTP 500: An internal error"),
+        (httpx2.ConnectError("offline"), "ConnectError: offline"),
+        (httpx2.Response(200, text="<html>"), "JSONDecodeError"),
+        (httpx2.Response(200, json={"error": {"code": 502}}), "KeyError: 'data'"),
+        (httpx2.Response(200, json={"data": "models"}), "TypeError"),
+    ],
+)
+def test_a_failed_list_raises_a_redacted_list_error(serve, reply, message):
+    server = serve(reply)
+
+    with pytest.raises(ListError) as error:
+        list_models("openrouter", server.client)
+
+    assert message in str(error.value)
+    assert OPENROUTER_KEY not in str(error.value)
+    assert error.value.__cause__ is None

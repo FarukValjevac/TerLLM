@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 
@@ -187,3 +188,154 @@ def test_ask_without_a_question_is_a_usage_error(ask_server, args, stdin):
     assert result.exit_code == 2
     assert "The question is empty" in result.stderr
     assert server.requests == []
+
+
+CATALOGUE_URL = "https://models.dev/api.json"
+GEMINI_MODELS = "https://generativelanguage.googleapis.com/v1beta/openai/models"
+OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
+FIXTURES = Path(__file__).parent / "fixtures"
+NOW = datetime(2026, 12, 16, 9, 30, tzinfo=UTC)
+
+
+def fixture(name):
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def ok(name):
+    return httpx2.Response(200, json=fixture(name))
+
+
+@pytest.fixture
+def models_server(tmp_path, monkeypatch, memory_keyring):
+    """`models` with its cache in `tmp_path`, a fixed clock, both keys and replies chosen by URL."""
+    monkeypatch.setattr(platformdirs, "user_cache_path", lambda *args, **kwargs: tmp_path)
+    monkeypatch.setattr(cli, "_clock", lambda: NOW)
+    memory_keyring.set_password("terllm", "gemini", KEY)
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    requests = []
+
+    def start(**replies):
+        replies = {
+            CATALOGUE_URL: ok("models_dev_api.json"),
+            GEMINI_MODELS: ok("models/gemini.json"),
+            OPENROUTER_MODELS: ok("models/openrouter.json"),
+        } | {url: reply for url, reply in replies.items()}
+
+        def handle(request):
+            requests.append(str(request.url))
+            reply = replies[str(request.url)]
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        monkeypatch.setattr(cli, "http_client", lambda: httpx2.Client(transport=httpx2.MockTransport(handle)))
+        return requests
+
+    return start
+
+
+TABLE = """\
+MODEL                                              CONTEXT  TOOLS
+gemini/gemini-3.8-flash                            1048576  yes
+gemini/gemini-4-hydrogen                           1048576  yes
+gemini/gemini-embedding-001                        2048     no
+gemini/imagen-4.0-generate-001                     ?        ?
+openrouter/google/gemma-4-31b-it:free              262144   yes
+openrouter/nvidia/nemotron-3-ultra-550b-a55b:free  1000000  yes
+openrouter/scaledown/toolcall:free                 ?        ?
+openrouter/z-ai/glm-5.3:free                       1048576  yes
+"""
+
+
+def test_models_prints_a_table_joined_with_the_catalogue(models_server):
+    requests = models_server()
+
+    result = runner.invoke(app, ["models"])
+
+    assert result.exit_code == 0
+    assert result.stdout == TABLE
+    assert result.stderr == ""
+    assert requests == [CATALOGUE_URL, GEMINI_MODELS, OPENROUTER_MODELS]
+
+
+def test_models_json_gives_the_same_data(models_server):
+    models_server()
+
+    result = runner.invoke(app, ["models", "--json"])
+
+    assert result.exit_code == 0
+    data = json.loads(result.stdout)
+    assert data["catalogue_fetched_at"] == NOW.isoformat()
+    assert [(p["provider"], p["status"]) for p in data["providers"]] == [("gemini", "ok"), ("openrouter", "ok")]
+    rows = [[model["id"], model["context"], model["tool_call"]] for p in data["providers"] for model in p["models"]]
+    cell = {None: "?", True: "yes", False: "no"}
+    assert [[r[0], str(r[1]) if r[1] is not None else "?", cell[r[2]]] for r in rows] == [
+        line.split() for line in TABLE.splitlines()[1:]
+    ]
+
+
+def test_a_failing_provider_goes_to_stderr_and_the_others_still_list(models_server):
+    models_server(**{GEMINI_MODELS: httpx2.Response(500, json={"error": {"message": "Internal error"}})})
+
+    result = runner.invoke(app, ["models"])
+
+    assert result.exit_code == 0
+    assert result.stderr == 'gemini: could not list models: HTTP 500: {"error":{"message":"Internal error"}}\n'
+    assert result.stdout.splitlines()[1].split() == ["gemini", "failed"]
+    assert "openrouter/z-ai/glm-5.3:free" in result.stdout
+
+
+def test_models_with_every_provider_failing_exits_1(models_server):
+    models_server(**{GEMINI_MODELS: httpx2.ConnectError("offline"), OPENROUTER_MODELS: httpx2.Response(503)})
+
+    result = runner.invoke(app, ["models"])
+
+    assert result.exit_code == 1
+    assert "gemini: could not list models: ConnectError: offline" in result.stderr
+    assert "openrouter: could not list models: HTTP 503" in result.stderr
+
+
+def test_a_provider_without_a_key_is_listed_as_no_key(models_server, memory_keyring):
+    memory_keyring.delete_password("terllm", "gemini")
+    requests = models_server()
+
+    result = runner.invoke(app, ["models", "--json"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["providers"][0] == {"provider": "gemini", "status": "no key", "models": []}
+    assert GEMINI_MODELS not in requests
+
+
+def test_models_without_any_key_exits_1(models_server, memory_keyring, monkeypatch):
+    memory_keyring.delete_password("terllm", "gemini")
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    models_server()
+
+    result = runner.invoke(app, ["models"])
+
+    assert result.exit_code == 1
+    assert result.stdout == "MODEL       CONTEXT  TOOLS\ngemini      no key\nopenrouter  no key\n"
+
+
+def test_models_offline_uses_an_old_catalogue_and_says_so(models_server, tmp_path):
+    cache = {"fetched_at": "2026-12-14T18:05:00+00:00", "data": fixture("models_dev_api.json")}
+    (tmp_path / "models.dev.json").write_text(json.dumps(cache), encoding="utf-8")
+    models_server(**{CATALOGUE_URL: httpx2.ConnectError("offline")})
+
+    result = runner.invoke(app, ["models"])
+
+    assert result.exit_code == 0
+    assert result.stdout == TABLE
+    assert result.stderr == "The models.dev catalogue could not be refreshed: it is from 2026-12-14 18:05 UTC.\n"
+
+
+def test_models_without_a_catalogue_shows_unknown_and_says_so(models_server):
+    models_server(**{CATALOGUE_URL: httpx2.ConnectError("offline")})
+
+    result = runner.invoke(app, ["models", "--json"])
+
+    assert result.exit_code == 0
+    data = json.loads(result.stdout)
+    assert data["catalogue_fetched_at"] is None
+    assert {(m["context"], m["tool_call"]) for p in data["providers"] for m in p["models"]} == {(None, None)}
+    assert "catalogue could not be loaded" in result.stderr

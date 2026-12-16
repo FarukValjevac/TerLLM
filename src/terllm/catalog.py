@@ -42,7 +42,10 @@ def _object(value: object) -> dict:
 
 @dataclass(frozen=True)
 class Catalog:
+    """The catalogue and when it was fetched from models.dev; `fetched_at` is None when there is none."""
+
     data: dict
+    fetched_at: datetime | None = None
 
     def lookup(self, model: ModelId) -> ModelInfo | None:
         """The catalogue entry of a model, or None when models.dev does not list it."""
@@ -83,7 +86,7 @@ def load_catalog(client: httpx2.Client, now: datetime, path: Path | None = None)
     path = path or cache_path()
     cached = _read_cache(path)
     if cached and cached[0].astimezone(UTC).date() == now.astimezone(UTC).date():
-        return Catalog(cached[1])
+        return Catalog(cached[1], cached[0])
     try:
         response = client.get(URL)
         response.raise_for_status()
@@ -91,8 +94,8 @@ def load_catalog(client: httpx2.Client, now: datetime, path: Path | None = None)
     except (httpx2.HTTPError, ValueError):
         data = None
     if not isinstance(data, dict):
-        return Catalog(cached[1] if cached else {})
+        return Catalog(cached[1], cached[0]) if cached else Catalog({})
     data = {key: data[key] for key in PROVIDERS.values() if key in data}
     with contextlib.suppress(OSError):
         write_atomic(path, json.dumps({"fetched_at": now.isoformat(), "data": data}))
-    return Catalog(data)
+    return Catalog(data, now)

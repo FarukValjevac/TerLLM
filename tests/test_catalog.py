@@ -32,6 +32,7 @@ def test_fetches_the_catalogue_and_caches_only_terllm_providers(serve, path):
 
     assert "anthropic" in RECORDED
     assert catalog.data == CATALOGUE
+    assert catalog.fetched_at == MORNING
     assert catalog.lookup(HYDROGEN) == ModelInfo(1048576, 65536, True)
     assert json.loads(path.read_text(encoding="utf-8")) == {"fetched_at": MORNING.isoformat(), "data": CATALOGUE}
     assert [p.name for p in path.parent.iterdir()] == [path.name]
@@ -44,6 +45,7 @@ def test_a_second_call_on_the_same_utc_day_reads_the_cache(serve, path):
     catalog = load_catalog(server.client, NIGHT, path)
 
     assert len(server.requests) == 1
+    assert catalog.fetched_at == MORNING
     assert catalog.lookup(GLM) == ModelInfo(1048576, 131072, True)
 
 
@@ -77,6 +79,7 @@ def test_a_failed_fetch_falls_back_to_an_old_cache(serve, path, failure):
     catalog = load_catalog(server.client, NEXT_DAY, path)
 
     assert catalog.lookup(HYDROGEN) == ModelInfo(1048576, 65536, True)
+    assert catalog.fetched_at == NIGHT
     assert json.loads(path.read_text(encoding="utf-8"))["fetched_at"] == NIGHT.isoformat()
 
 
@@ -87,6 +90,7 @@ def test_offline_without_a_cache_every_model_is_unknown(serve, path):
 
     assert catalog.lookup(HYDROGEN) is None
     assert catalog.lookup(GLM) is None
+    assert catalog.fetched_at is None
     assert not path.exists()
 
 
