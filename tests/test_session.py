@@ -25,6 +25,7 @@ from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.limits import Failure, FailureKind
+from terllm.middleware import NoModelAvailable
 from terllm.session import COMMANDS, Session
 from terllm.state import State
 
@@ -743,6 +744,15 @@ def test_a_tool_line_and_a_plan_item_are_shown_redacted_and_escaped_and_the_plan
     ]
     assert "\x1b" not in chat.out.getvalue()
     assert "‮" not in chat.out.getvalue()
+
+
+def test_an_error_is_printed_line_by_line_with_its_control_characters_escaped(tmp_path):
+    error = NoModelAvailable(f"No model is available: {TRICK}\nsecond line")
+    chat = Chat(tmp_path, {GEMINI: [error]})
+
+    chat.type(f"Hi\r{CTRL_D}")
+
+    assert chat.printed == [f"No model is available: {TRICK_SHOWN}", "second line"]
 
 
 def test_a_change_is_asked_for_and_made_in_a_turn_after_a_cancelled_one(tmp_path):

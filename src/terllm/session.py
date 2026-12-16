@@ -22,9 +22,10 @@ so and the turn goes on: Ctrl-C while the agent works cancels it. A cancelled tu
 the changes already made to files stay.
 
 Answers and command output are printed when they are finished; notices are printed dimmed as they come, on lines of
-their own, redacted and escaped as the changes are (`keys.shown`). Each answer is followed by a dimmed line naming
-the model that gave it, and the bottom toolbar shows the model in use: the pinned one, or `auto` and the model that
-answered last. Both come from `FreeTierFailover`, which reports the model of each call that succeeded.
+their own, redacted and escaped as the changes are (`keys.shown`); errors are printed so too, line by line. Each
+answer is followed by a dimmed line naming the model that gave it, and the bottom toolbar shows the model in use: the
+pinned one, or `auto` and the model that answered last. Both come from `FreeTierFailover`, which reports the model of
+each call that succeeded.
 """
 
 from collections.abc import Callable, Iterable, Sequence
@@ -163,7 +164,7 @@ class Session:
         try:
             pinned = self._pick(argument)
         except ValueError as error:
-            self._print(f"{error}: /model lists the models.")
+            self._error(f"{error}: /model lists the models.")
             return
         if pinned != self._pinned:
             self._pinned = pinned
@@ -189,11 +190,11 @@ class Session:
         except KeyboardInterrupt:
             self._notice("Cancelled.")
         except KeysError as error:
-            self._print(str(error))
+            self._error(str(error))
         except CallLimitReached as error:
             self._notice(str(error))
         except NoModelAvailable as error:
-            self._print(str(error))
+            self._error(str(error))
             if self._pinned:
                 self._notice(f"{self._pinned} is pinned, so nothing switches: /model auto goes back to failover.")
         else:
@@ -281,6 +282,11 @@ class Session:
 
     def _print(self, text: str) -> None:
         print_formatted_text(text, output=self._output)
+
+    def _error(self, text: str) -> None:
+        """Print an error, each of its lines through `shown`."""
+        for line in text.split("\n"):
+            self._print(shown(line))
 
     def _notice(self, line: str) -> None:
         print_formatted_text(FormattedText([("ansibrightblack", shown(line))]), output=self._output)

@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 
 from terllm import agent, cli
 from terllm.cli import app
-from terllm.middleware import PlanLines
+from terllm.middleware import NoModelAvailable, PlanLines
 
 runner = CliRunner()
 
@@ -199,6 +199,27 @@ def test_a_plan_on_stderr_keeps_its_lines_and_each_item_is_redacted_and_escaped(
     PlanLines(cli._notify).after_model({"messages": [plan]}, None)
 
     assert capsys.readouterr().err == f"Plan:\n  [~] Run {TRICK_SHOWN} [REDACTED]\n  [ ] Say so\n"
+
+
+def test_ask_prints_an_error_line_by_line_with_its_control_characters_escaped(ask_server, monkeypatch, tmp_path):
+    ask_server(NOT_FOUND)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    error = NoModelAvailable(f"No model is available: {TRICK}\nsecond line {KEY}")
+    monkeypatch.setattr(cli, "chat_model", lambda model, client: FakeChatModel(messages=iter([error])))
+
+    result = runner.invoke(app, ["ask", "Where is main?"])
+
+    assert result.exit_code == 3
+    assert result.stdout == ""
+    assert result.stderr == f"No model is available: {TRICK_SHOWN}\nsecond line [REDACTED]\n"
+
+
+def test_a_key_error_holding_what_the_user_typed_is_printed_escaped(memory_keyring):
+    result = runner.invoke(app, ["key", "remove", TRICK])
+
+    assert result.exit_code == 1
+    assert result.stderr == f"Unknown provider '{TRICK_SHOWN}'. Known providers: gemini, openrouter.\n"
 
 
 def test_ask_stopped_at_a_call_limit_exits_4_with_the_reason_on_stderr(ask_server, monkeypatch, tmp_path):
