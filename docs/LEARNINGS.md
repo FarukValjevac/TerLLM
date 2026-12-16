@@ -13,8 +13,9 @@ What happened, in one or two sentences. The rule now: <where it lives and what i
 
 #70 was merged while `check` was red. The checks ran as `uv run pytest -q | tail -1 && git commit ...` and
 `gh pr checks --watch | tail -3; gh pr merge ...`. A pipeline's exit code is the last command's, so `tail` turned
-each failure into success and the merge went ahead. #71 fixed `main`. The rule now: `/story` step 4 says to decide on
-exit codes, never on piped output, and the merge runs only after `gh pr checks <pr> --watch` itself exits 0.
+each failure into success, and `gh pr merge --admin` skips the required checks, so branch protection did not stop it.
+#71 fixed `main`. The rule now: `/story` step 4 says to decide on exit codes, never on piped output, and step 7 merges
+only when `gh pr checks <pr> --watch` itself exits 0.
 
 ## 2026-12-16: LangChain's fallback middleware calls a limited model again on every call
 
