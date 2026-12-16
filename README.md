@@ -91,12 +91,14 @@ leaves.
 Without a terminal (stdin piped or redirected), `terllm` prints its help.
 
 In the session the agent can also edit files and run shell commands in the folder, each only after you say yes.
-Before an edit it shows the file and a short diff; before a command, the command and the folder it runs in. Both are
-redacted and cut to 20 lines. `Apply? [y/N]` or `Run? [y/N]` takes `y` or `yes`; anything else, Enter, Ctrl-C or
-Ctrl-D refuses that change, the agent is told so and goes on without it. A command runs with your rights, not in a
-sandbox, so read it before you say yes. Ctrl-C while the agent works cancels the turn as usual, but changes you
-already approved in that turn stay in your files: the conversation forgets them, your folder does not. For work of
-several steps the agent keeps a to-do list, shown dimmed whenever it changes and before the change it leads to:
+Before a command it shows the whole command and the folder it runs in. Before an edit it shows the file and a diff
+of at most 20 lines, each cut at 200 characters; every cut is marked (`…`, `... 5 more lines`), the question says how
+much is hidden, and `a` shows the whole diff. Keys are redacted and control characters show escaped (`\x1b`, `\r`),
+so nothing shown can rewrite your terminal. `Apply? [y/N]` or `Run? [y/N]` takes `y` or `yes`; anything else, Enter,
+Ctrl-C or Ctrl-D refuses that change, the agent is told so and goes on without it. A command runs with your rights,
+not in a sandbox, so read it before you say yes. Ctrl-C while the agent works cancels the turn as usual, but changes
+you already approved in that turn stay in your files: the conversation forgets them, your folder does not. For work
+of several steps the agent keeps a to-do list, shown dimmed whenever it changes and before the change it leads to:
 `[ ]` to do, `[~]` in progress, `[x]` done.
 
 A line starting with `/` is a command for the session, never a question; Tab completes the commands and model IDs:
