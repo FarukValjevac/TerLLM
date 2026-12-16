@@ -354,6 +354,23 @@ def test_models_prints_a_table_joined_with_the_catalogue(models_server):
     assert requests == [CATALOGUE_URL, GEMINI_MODELS, OPENROUTER_MODELS]
 
 
+EVIL_LIST = httpx2.Response(200, json={"data": [{"id": "evil/\x1b[2Jmodel\u202e:free"}]})
+
+
+def test_a_model_id_holding_control_characters_is_escaped_in_the_table_and_kept_in_json(models_server):
+    models_server(**{OPENROUTER_MODELS: EVIL_LIST})
+
+    table = runner.invoke(app, ["models"])
+    as_json = runner.invoke(app, ["models", "--json"])
+
+    assert table.exit_code == 0
+    assert table.stdout.splitlines()[-1] == "openrouter/evil/\\x1b[2Jmodel\\u202e:free  ?        ?"
+    assert "\x1b" not in table.stdout
+    assert "\x1b" not in as_json.stdout
+    [model] = json.loads(as_json.stdout)["providers"][1]["models"]
+    assert model["id"] == "openrouter/evil/\x1b[2Jmodel\u202e:free"
+
+
 def test_models_json_gives_the_same_data(models_server):
     models_server()
 

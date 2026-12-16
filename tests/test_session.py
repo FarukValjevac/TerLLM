@@ -457,6 +457,24 @@ def test_models_and_status_in_the_session_print_what_the_commands_print(terminal
     assert session.stdout == status.stdout + models.stderr + models.stdout
 
 
+def test_models_in_the_session_prints_a_model_id_escaped_as_the_command_does(terminal, monkeypatch):
+    def handle(request):
+        if request.url.path.endswith("/models") and "openrouter" in request.url.host:
+            return httpx2.Response(200, json={"data": [{"id": "evil/\x1b[2Jmodel:free"}]})
+        return httpx2.Response(404)
+
+    monkeypatch.setattr(cli, "_clock", lambda: NOW)
+    monkeypatch.setattr(cli, "http_client", lambda: httpx2.Client(transport=httpx2.MockTransport(handle)))
+    monkeypatch.setenv("OPENROUTER_API_KEY", "not-a-real-key")
+
+    models = CliRunner().invoke(cli.app, ["models"])
+    session = terminal("/models\r/exit\r")
+
+    assert "openrouter/evil/\\x1b[2Jmodel:free" in models.stdout
+    assert "\x1b" not in session.stdout
+    assert session.stdout == models.stderr + models.stdout
+
+
 def not_found(request):
     return httpx2.Response(404)
 
