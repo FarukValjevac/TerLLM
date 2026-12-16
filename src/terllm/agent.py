@@ -19,13 +19,16 @@ The middleware, outermost first:
   requests: the failover's attempts at other models within one step are one call.
 - `ToolCallLimitMiddleware` stops a run when its tool calls would pass `TOOL_CALL_LIMIT` (parallel calls count one
   each), before any of them runs.
+- `PlanLines`, with `can_change` only, sends the to-do list to `notify` whenever a model turn changes it. Its check
+  after a model call comes after `TodoListMiddleware`'s, which rejects parallel `write_todos` calls, and before
+  `HumanInTheLoopMiddleware` asks: the user sees the plan before approving a change written in the same turn.
 - `TodoListMiddleware`, with `can_change` only, gives the agent `write_todos` and adds `TODO_PROMPT` to the system
   prompt, outside the failover, so the failover sizes the request with it. `TODO_PROMPT` and `TODO_TOOL_DESCRIPTION`
   replace the middleware's own texts, which would add about 1.5k tokens to every call on a free tier. The list is
   kept in the state (`todos`), in a session across turns.
 - `FreeTierFailover` wraps every model call.
-- `ToolCallLines` sends one line per tool call, or the to-do list whenever `write_todos` changes it, to `notify`,
-  the same `notify` as the failover's notices, so both arrive in the order they happen.
+- `ToolCallLines` sends one line per tool call but `write_todos` to `notify`, the same `notify` as the failover's
+  notices and the plan, so all arrive in the order they happen.
 
 Both limits count per run, that is per question, and raise at the limit (`exit_behavior="error"`); `answer` turns
 that into `CallLimitReached`, whose message says which limit was reached. A run stopped there leaves nothing to keep:
@@ -57,7 +60,7 @@ from langgraph.graph.state import CompiledStateGraph
 from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
-from terllm.middleware import FreeTierFailover, ToolCallLines
+from terllm.middleware import FreeTierFailover, PlanLines, ToolCallLines
 from terllm.state import State
 from terllm.tools import change_tools, folder_tools
 
@@ -143,7 +146,10 @@ def build_agent(
         approval = [
             HumanInTheLoopMiddleware({tool.name: {"allowed_decisions": ["approve", "reject"]} for tool in changes})
         ]
-        planning = [TodoListMiddleware(system_prompt=TODO_PROMPT, tool_description=TODO_TOOL_DESCRIPTION)]
+        planning = [
+            PlanLines(notify),
+            TodoListMiddleware(system_prompt=TODO_PROMPT, tool_description=TODO_TOOL_DESCRIPTION),
+        ]
     middleware = [
         *approval,
         ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),

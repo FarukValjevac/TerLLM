@@ -1,5 +1,5 @@
-"""TerLLM's own middleware: `FreeTierFailover`, and `ToolCallLines`, which shows each tool call on a line of its own
-and the agent's to-do list whenever it changes.
+"""TerLLM's own middleware: `FreeTierFailover`; `ToolCallLines`, which shows each tool call on a line of its own; and
+`PlanLines`, which shows the agent's to-do list whenever it changes.
 
 `FreeTierFailover` picks a free model for every model call and moves on when one fails.
 
@@ -48,13 +48,15 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 
 import openai
-from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse, ToolCallRequest
-from langchain.agents.middleware.todo import Todo
+from langchain.agents.middleware import AgentMiddleware, AgentState, ModelRequest, ModelResponse, ToolCallRequest
+from langchain.agents.middleware.todo import Todo, WriteTodosInput
 from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
+from langgraph.runtime import Runtime
 from langgraph.types import Command
+from pydantic import ValidationError
 
 from terllm.catalog import Catalog
 from terllm.config import ModelId
@@ -263,10 +265,7 @@ class ToolCallLines(AgentMiddleware):
 
     The main argument is the first one of the tool's own parameters that the call gives (the path of `read_file`, the
     pattern of a search), with its whitespace collapsed so the line stays one line. Tool results are never shown.
-
-    `write_todos` (from `TodoListMiddleware`) gets no such line: once it has written the list and the list differs
-    from the one in the state, the new list goes to `notify` instead, one line per item marked to do, in progress or
-    done, redacted. A call the tool rejects writes nothing and shows nothing.
+    `write_todos` gets no line: `PlanLines` shows the list it writes.
     """
 
     def __init__(self, notify: Callable[[str], None]) -> None:
@@ -277,16 +276,40 @@ class ToolCallLines(AgentMiddleware):
         self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], ToolMessage | Command]
     ) -> ToolMessage | Command:
         call = request.tool_call
-        if call["name"] == WRITE_TODOS:
-            result = handler(request)
-            if isinstance(result, Command) and (todos := result.update["todos"]) != request.state.get("todos"):
-                self._notify(redact(_plan(todos)))
-            return result
-        arguments = call["args"]
-        names = [name for name in request.tool.args if name in arguments] if request.tool else list(arguments)
-        main = " ".join(str(arguments[names[0]]).split()) if names else ""
-        self._notify(redact(f"{call['name']} {main}".rstrip()))
+        if call["name"] != WRITE_TODOS:
+            arguments = call["args"]
+            names = [name for name in request.tool.args if name in arguments] if request.tool else list(arguments)
+            main = " ".join(str(arguments[names[0]]).split()) if names else ""
+            self._notify(redact(f"{call['name']} {main}".rstrip()))
         return handler(request)
+
+
+class PlanLines(AgentMiddleware):
+    """Sends the to-do list a model turn writes with `write_todos` (from `TodoListMiddleware`) to `notify`, after the
+    model call and before any tool runs, so the plan is shown before the user is asked to approve what it leads to.
+
+    It shows the list only when it differs from the one in the state (`todos`), as one line per item marked to do,
+    in progress or done, redacted. A list the tool would reject shows nothing, and so does a call already answered:
+    `TodoListMiddleware` answers parallel `write_todos` calls with an error, so it must check the turn first (its
+    `after_model` runs first, that is, it comes later in the middleware list).
+    """
+
+    def __init__(self, notify: Callable[[str], None]) -> None:
+        super().__init__()
+        self._notify = notify
+
+    def after_model(self, state: AgentState, runtime: Runtime) -> None:
+        message = state["messages"][-1]
+        if not isinstance(message, AIMessage):
+            return
+        for call in message.tool_calls:
+            if call["name"] == WRITE_TODOS:
+                try:
+                    todos = WriteTodosInput.model_validate(call["args"]).model_dump()["todos"]
+                except ValidationError:
+                    return
+                if todos != state.get("todos"):
+                    self._notify(redact(_plan(todos)))
 
 
 def _plan(todos: list[Todo]) -> str:

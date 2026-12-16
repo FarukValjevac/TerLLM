@@ -351,8 +351,12 @@ def test_a_turn_past_the_tool_call_limit_stops_before_asking(tmp_path):
     assert not CHANGED["shell"](root)
 
 
+def todos_call(number: int, *todos: tuple[str, str]) -> ToolCall:
+    return tool_call("write_todos", number, todos=[{"content": c, "status": s} for c, s in todos])
+
+
 def writing_todos(number: int, *todos: tuple[str, str]) -> AIMessage:
-    return calling(tool_call("write_todos", number, todos=[{"content": c, "status": s} for c, s in todos]))
+    return calling(todos_call(number, *todos))
 
 
 def test_the_plan_is_shown_before_an_edit_waits_for_approval_and_again_when_an_item_is_done(tmp_path):
@@ -379,6 +383,41 @@ def test_the_plan_is_shown_before_an_edit_waits_for_approval_and_again_when_an_i
         "edit_file main.py",
         "Plan:\n  [x] Edit main.py\n  [~] Say what changed",
     ]
+
+
+def test_a_plan_written_with_an_edit_in_one_turn_is_shown_before_the_approval_and_once(tmp_path):
+    plan = todos_call(0, ("Edit main.py", "in_progress"), ("Say what changed", "pending"))
+    replies = [
+        calling(plan, EDIT),
+        writing_todos(1, ("Edit main.py", "completed"), ("Say what changed", "in_progress")),
+        "It prints bye now.",
+    ]
+    built, root, notices = changing(tmp_path, FakeChatModel(messages=iter(replies)))
+
+    assert [request["name"] for request in start(built)] == ["edit_file"]
+    assert notices == ["Plan:\n  [~] Edit main.py\n  [ ] Say what changed"]
+
+    decide(built, "approve")
+
+    assert CHANGED["edit_file"](root)
+    assert notices == [
+        "Plan:\n  [~] Edit main.py\n  [ ] Say what changed",
+        "edit_file main.py",
+        "Plan:\n  [x] Edit main.py\n  [~] Say what changed",
+    ]
+
+
+def test_parallel_lists_the_middleware_rejects_show_nothing(tmp_path):
+    twice = calling(todos_call(0, ("One", "in_progress")), todos_call(1, ("Two", "in_progress")))
+    model = FakeChatModel(messages=iter([twice, "Done."]))
+    built, _, notices = changing(tmp_path, model)
+
+    result = built.invoke({"messages": [HumanMessage("Plan it.")]}, THREAD)
+
+    assert notices == []
+    assert "todos" not in result
+    results = [message for message in model.calls[1] if isinstance(message, ToolMessage)]
+    assert [message.status for message in results] == ["error", "error"]
 
 
 def test_the_plan_marks_each_status_and_hides_keys(tmp_path, monkeypatch):
