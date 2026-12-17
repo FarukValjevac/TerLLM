@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.3.0](https://github.com/FarukValjevac/TerLLM/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### Features
+
+* add edit and shell tools behind approval ([#88](https://github.com/FarukValjevac/TerLLM/issues/88)) ([c6910a7](https://github.com/FarukValjevac/TerLLM/commit/c6910a7e223b0a03a5ac61199d5114eab5743dd3))
+* add read and search tools confined to the working folder ([#82](https://github.com/FarukValjevac/TerLLM/issues/82)) ([20c114b](https://github.com/FarukValjevac/TerLLM/commit/20c114b5037e6ba5991873b71a62e0906fddcc51))
+* add slash commands to the session, with /model to pick or pin a model ([#86](https://github.com/FarukValjevac/TerLLM/issues/86)) ([c660d18](https://github.com/FarukValjevac/TerLLM/commit/c660d189aaa964c62a6c26cf77aae48af8213046))
+* add the terllm ask command ([#70](https://github.com/FarukValjevac/TerLLM/issues/70)) ([af6e99d](https://github.com/FarukValjevac/TerLLM/commit/af6e99d1f84078121c18fce33f89eb442a25da8d))
+* add the terllm models command ([#74](https://github.com/FarukValjevac/TerLLM/issues/74)) ([c9a63d3](https://github.com/FarukValjevac/TerLLM/commit/c9a63d3667e9b4cf7868ad3ec111d369aa482ff9))
+* add the terllm status command ([#73](https://github.com/FarukValjevac/TerLLM/issues/73)) ([6f96dc6](https://github.com/FarukValjevac/TerLLM/commit/6f96dc6fb84269181bcb35bf4dddb6d7cd732c4d))
+* ask for approvals in the interactive session ([#90](https://github.com/FarukValjevac/TerLLM/issues/90)) ([b57590d](https://github.com/FarukValjevac/TerLLM/commit/b57590d44bc2f072104896a0cb7b542d2c8d7f80))
+* build a ChatOpenAI per provider model ([#66](https://github.com/FarukValjevac/TerLLM/issues/66)) ([15de2e5](https://github.com/FarukValjevac/TerLLM/commit/15de2e5e58dbf967b8c09fc0c14b711408cf4802))
+* give the agent its folder tools, call limits and a line per tool call ([#85](https://github.com/FarukValjevac/TerLLM/issues/85)) ([1481e90](https://github.com/FarukValjevac/TerLLM/commit/1481e90aeca5e7ec26abbf88b8031a91938a9b34))
+* keep cooldowns and usage in a state file ([#65](https://github.com/FarukValjevac/TerLLM/issues/65)) ([4d42df4](https://github.com/FarukValjevac/TerLLM/commit/4d42df4ce77780e12b41fbb5ff9382f7f6afcff7))
+* show the agent's plan as a to-do list ([#89](https://github.com/FarukValjevac/TerLLM/issues/89)) ([735a26f](https://github.com/FarukValjevac/TerLLM/commit/735a26f7a4659dbd90070f39a863d5c7f61d1462))
+* show the model in use and which model answered ([#87](https://github.com/FarukValjevac/TerLLM/issues/87)) ([bfccae8](https://github.com/FarukValjevac/TerLLM/commit/bfccae8ff752e60aa3874491cd1d80b87c9c7fcb))
+* start an interactive session that remembers the conversation ([#83](https://github.com/FarukValjevac/TerLLM/issues/83)) ([b8a3573](https://github.com/FarukValjevac/TerLLM/commit/b8a3573d7279252812d4ebaf5a3b8313d2736f56))
+
+
+### Bug Fixes
+
+* escape control characters in everything TerLLM shows besides answers ([#92](https://github.com/FarukValjevac/TerLLM/issues/92)) ([2f3684b](https://github.com/FarukValjevac/TerLLM/commit/2f3684b36a34739dc0227c6c3f0b3d5d97c9686f))
+* never double the period when notices are joined ([#72](https://github.com/FarukValjevac/TerLLM/issues/72)) ([7c7c8ae](https://github.com/FarukValjevac/TerLLM/commit/7c7c8ae23945ff160817520785c4ccfd92dd892c))
+* treat an unreadable state file as empty ([#69](https://github.com/FarukValjevac/TerLLM/issues/69)) ([db284a3](https://github.com/FarukValjevac/TerLLM/commit/db284a3f3ca86917298daa4d76d5543eb325ac54))
+
+
+### Documentation
+
+* plan the interactive session (US-09) and build v2's approvals on it ([#79](https://github.com/FarukValjevac/TerLLM/issues/79)) ([3f6c264](https://github.com/FarukValjevac/TerLLM/commit/3f6c2640a71f8bff7b090cdac87978e2626a215c))
+* present TerLLM as a proof of concept rather than a team project ([#63](https://github.com/FarukValjevac/TerLLM/issues/63)) ([7468ac9](https://github.com/FarukValjevac/TerLLM/commit/7468ac90ad731ef6ad9929b16bf939f38928ade5))
+
 ## [0.2.0](https://github.com/FarukValjevac/TerLLM/compare/v0.1.1...v0.2.0) (2026-12-14)
 
 
