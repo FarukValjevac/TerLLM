@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/FarukValjevac/TerLLM/compare/v0.4.0...v0.4.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* send the system message as one string ([#111](https://github.com/FarukValjevac/TerLLM/issues/111)) ([86444ca](https://github.com/FarukValjevac/TerLLM/commit/86444ca6b5b005bc947028ec1b1e5bf072ac563e))
+
 ## [0.4.0](https://github.com/FarukValjevac/TerLLM/compare/v0.3.0...v0.4.0) (2026-12-20)
 
 
