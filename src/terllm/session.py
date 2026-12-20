@@ -198,7 +198,8 @@ class Session:
             if self._pinned:
                 self._notice(f"{self._pinned} is pinned, so nothing switches: /model auto goes back to failover.")
         else:
-            self._print(reply)
+            for line in reply.split("\n"):
+                self._print(shown(line))
             self._notice(f"— {self._answered_by}")
 
     def _answer(self, text: str, prompt: PromptSession) -> str:

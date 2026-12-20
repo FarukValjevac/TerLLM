@@ -61,9 +61,9 @@ uv run terllm --version
 - Inject the clock and the HTTP client. Tests run in UTC with a fixed clock.
 - Keys come from the OS keychain (`keyring`), then environment variables. Never write a key to output, errors, logs,
   config, state or fixtures. An error or log message that can hold a request or response goes through
-  `keys.redact`; a new command joins the table in `tests/test_leaks.py`. Everything shown on the terminal except an
-  answer and JSON output (notices, errors, tables, changes to approve) goes through `keys.shown`, one line at a time;
-  the one exception is the redacted traceback `cli.run` prints on a crash.
+  `keys.redact`; a new command joins the table in `tests/test_leaks.py`. Everything shown on the terminal except `ask`
+  answers and JSON output (notices, errors, tables, changes to approve, session answers) goes through `keys.shown`, one
+  line at a time; the one exception is the redacted traceback `cli.run` prints on a crash.
 - Files TerLLM keeps (the state file, the catalogue cache) and the files the agent edits are written with
   `files.write_atomic`; the state file only under its lock.
 - Tools that change something (`tools.change_tools`) are only given behind `HumanInTheLoopMiddleware`

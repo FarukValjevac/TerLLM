@@ -132,6 +132,18 @@ def test_ask_prints_only_the_answer_on_stdout(ask_server, monkeypatch, args, std
     assert result.stderr == ""
 
 
+def test_ask_keeps_control_characters_raw_on_stdout(ask_server, monkeypatch):
+    raw_answer = "first\thi\x1b]0;pwned\x07\r\u202efake\nsecond line"
+    ask_server(NOT_FOUND)
+    monkeypatch.setattr(cli, "chat_model", lambda model, client: FakeChatModel(messages=iter([raw_answer])))
+
+    result = runner.invoke(app, ["ask", "Show raw"])
+
+    assert result.exit_code == 0
+    assert result.stdout == f"{raw_answer}\n"
+    assert result.stderr == ""
+
+
 def test_ask_sends_notices_to_stderr_only(ask_server, memory_keyring, monkeypatch):
     memory_keyring.set_password("terllm", "gemini", KEY)
     monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
