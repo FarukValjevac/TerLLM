@@ -27,6 +27,8 @@ The middleware, outermost first:
   prompt, outside the failover, so the failover sizes the request with it. `TODO_PROMPT` and `TODO_TOOL_DESCRIPTION`
   replace the middleware's own texts, which would add about 1.5k tokens to every call on a free tier. The list is
   kept in the state (`todos`), in a session across turns.
+- `SystemAsString`, with `can_change` only, comes right after it and sends the system message as one string again, so
+  no provider depends on array support for the system role.
 - `FreeTierFailover` wraps every model call.
 - `ToolCallLines` sends one line per tool call but `write_todos` to `notify`, the same `notify` as the failover's
   notices and the plan, so all arrive in the order they happen.
@@ -63,7 +65,7 @@ from langgraph.types import Command
 from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
-from terllm.middleware import FreeTierFailover, PlanLines, ToolCallLines
+from terllm.middleware import FreeTierFailover, PlanLines, SystemAsString, ToolCallLines
 from terllm.state import State
 from terllm.tools import change_tools, folder_tools
 
@@ -152,6 +154,7 @@ def build_agent(
         planning = [
             PlanLines(notify),
             TodoListMiddleware(system_prompt=TODO_PROMPT, tool_description=TODO_TOOL_DESCRIPTION),
+            SystemAsString(),
         ]
     middleware = [
         *approval,

@@ -1,5 +1,6 @@
 """TerLLM's own middleware: `FreeTierFailover`; `ToolCallLines`, which shows each tool call on a line of its own; and
-`PlanLines`, which shows the agent's to-do list whenever it changes.
+`PlanLines`, which shows the agent's to-do list whenever it changes; and `SystemAsString`, which sends the system
+message as one string.
 
 They send notices to `notify`, one line each, as they are: the `notify` that shows them redacts them and escapes
 their control characters with `keys.shown`.
@@ -55,7 +56,7 @@ from langchain.agents.middleware import AgentMiddleware, AgentState, ModelReques
 from langchain.agents.middleware.todo import Todo, WriteTodosInput
 from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langgraph.runtime import Runtime
 from langgraph.types import Command
@@ -315,6 +316,21 @@ class PlanLines(AgentMiddleware):
                 if todos != state.get("todos"):
                     for line in _plan(todos):
                         self._notify(line)
+
+
+class SystemAsString(AgentMiddleware):
+    """Sends the system message as one string.
+
+    `TodoListMiddleware` turns the system message into a list of text parts, and the OpenAI chat model sends such a
+    list as an array on the system role, which not every provider accepts. This joins the parts again, so it must come
+    after `TodoListMiddleware` in the middleware list: it then runs inside it, on the message it made.
+    """
+
+    def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]) -> ModelResponse:
+        message = request.system_message
+        if message is not None and not isinstance(message.content, str):
+            request = request.override(system_message=SystemMessage(str(message.text)))
+        return handler(request)
 
 
 def _plan(todos: list[Todo]) -> list[str]:
