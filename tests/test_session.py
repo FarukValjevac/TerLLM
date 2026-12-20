@@ -806,3 +806,14 @@ def test_an_unknown_command_is_shown_escaped(tmp_path):
 
     assert "Unknown command /nope\\u202e: /help lists the commands." in chat.printed
     assert not any("\u202e" in line for line in chat.printed)
+
+
+def test_an_answer_is_printed_line_by_line_with_its_control_characters_escaped(tmp_path):
+    reply = f"first\t{TRICK}\nsecond\tline"
+    chat = Chat(tmp_path, {GEMINI: [reply]})
+
+    chat.type(f"Hi\r{CTRL_D}")
+
+    assert chat.printed == [f"first\t{TRICK_SHOWN}", "second\tline", BY_GEMINI]
+    assert "\x1b" not in chat.out.getvalue()
+    assert "\u202e" not in chat.out.getvalue()
