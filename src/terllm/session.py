@@ -215,10 +215,10 @@ class Session:
             reply = answer(self._agent, text, self._config, partial(self._approve, prompt))
         except BaseException:
             # Before the first answer there is no checkpoint to go back to: the thread holds only this failed turn.
-            if "checkpoint_id" not in self._config["configurable"]:
+            if "checkpoint_id" not in self._config.get("configurable", {}):
                 self._config = self._new_thread()
             raise
-        thread = {"configurable": {"thread_id": self._config["configurable"]["thread_id"]}}
+        thread: RunnableConfig = {"configurable": {"thread_id": self._config.get("configurable", {})["thread_id"]}}
         self._config = self._agent.get_state(thread).config
         return reply
 

@@ -18,6 +18,7 @@ are GitHub issues labelled `User Story`, split into sub-issues labelled `Issue`.
 uv sync                      # install Python 3.13 and every dependency from uv.lock
 uv run ruff check            # lint, same as CI
 uv run ruff format --check   # formatting; `uv run ruff format` fixes it
+uv run pyright               # type check src/, same as CI
 uv run pytest                # all tests, offline; any network access fails
 uv run terllm --version
 ```
