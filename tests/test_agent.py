@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import UTC, datetime
 from itertools import count
@@ -15,6 +16,7 @@ from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.middleware import NoModelAvailable
+from terllm.models import chat_model
 from terllm.state import State
 
 NOW = datetime(2026, 12, 16, 9, tzinfo=UTC)
@@ -231,6 +233,48 @@ def changing(tmp_path, model):
         can_change=True,
     )
     return built, root, notices
+
+
+def sent_system_messages(tmp_path, memory_keyring, serve, can_change):
+    """The system messages in the request bodies an agent sends for one question."""
+    memory_keyring.set_password("terllm", "gemini", "gemini-key-not-real")
+    reply = {
+        "id": "gen-1",
+        "object": "chat.completion",
+        "created": 1_800_000_000,
+        "model": GEMINI.model,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "Done."}, "finish_reason": "stop"}],
+    }
+    server = serve(httpx2.Response(200, json=reply))
+    root = tmp_path / "project"
+    root.mkdir()
+    built = agent.build_agent(
+        [GEMINI],
+        lambda model_id: chat_model(model_id, server.client),
+        State(tmp_path / "state.json"),
+        Catalog({}),
+        lambda: NOW,
+        lambda notice: None,
+        root,
+        InMemorySaver() if can_change else None,
+        can_change=can_change,
+    )
+
+    built.invoke({"messages": [HumanMessage("Hi")]}, THREAD)
+
+    return [[m for m in json.loads(r.content)["messages"] if m["role"] == "system"] for r in server.requests]
+
+
+def test_with_can_change_the_system_message_is_sent_as_one_string(tmp_path, memory_keyring, serve):
+    [[system]] = sent_system_messages(tmp_path, memory_keyring, serve, can_change=True)
+
+    assert system["content"] == f"{agent.CHANGING_PROMPT}\n\n{agent.TODO_PROMPT}"
+
+
+def test_a_read_only_agent_sends_its_system_message_unchanged(tmp_path, memory_keyring, serve):
+    [[system]] = sent_system_messages(tmp_path, memory_keyring, serve, can_change=False)
+
+    assert system["content"] == agent.SYSTEM_PROMPT
 
 
 def snapshot(root):
