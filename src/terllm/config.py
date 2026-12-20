@@ -15,7 +15,7 @@ An empty result is an error.
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Self
+from typing import Any, Self
 
 import platformdirs
 
@@ -97,7 +97,7 @@ def load_config(path: Path | None = None) -> Config:
     if unknown:
         raise ConfigError(f"Unknown field '{unknown[0]}' in {path}. Known fields: {', '.join(FIELDS)}.")
     try:
-        fields = {name: _parse(name, value) for name, value in data.items()}
+        fields: dict[str, Any] = {name: _parse(name, value) for name, value in data.items()}
     except ValueError as error:
         raise ConfigError(f"{path}: {error}.") from None
     return Config(**fields)

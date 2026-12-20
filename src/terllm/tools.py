@@ -269,6 +269,7 @@ def _stop(process: subprocess.Popen[str]) -> str:
     try:
         output, _ = process.communicate(timeout=STOP_WAIT)
     except subprocess.TimeoutExpired:
+        assert process.stdout  # the command is started with stdout=PIPE
         process.stdout.close()
         process.wait()
         return ""

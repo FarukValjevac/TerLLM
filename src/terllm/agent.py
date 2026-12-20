@@ -185,10 +185,14 @@ def answer(
     try:
         result = agent.invoke({"messages": [HumanMessage(prompt)]}, config)
         while "__interrupt__" in result:
+            assert approve and config  # only an agent with a checkpointer stops, and its caller gave both
             [stop] = result["__interrupt__"]
             decisions = [{"type": "approve" if yes else "reject"} for yes in approve(stop.value["action_requests"])]
             # The run stopped on the thread's newest checkpoint, not on the one `config` may name.
-            thread = {**config, "configurable": {"thread_id": config["configurable"]["thread_id"]}}
+            thread: RunnableConfig = {
+                **config,
+                "configurable": {"thread_id": config.get("configurable", {})["thread_id"]},
+            }
             result = agent.invoke(Command(resume={"decisions": decisions}), thread)
         messages = result["messages"]
     except ModelCallLimitExceededError as error:

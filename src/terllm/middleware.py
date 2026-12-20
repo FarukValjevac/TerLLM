@@ -161,7 +161,7 @@ class FreeTierFailover(AgentMiddleware):
             except KeysError as error:
                 skipped[model] = self._refused[model.provider] = str(error)
                 continue
-            self._record(lambda: self._state.record_request(model, self._clock()))
+            self._record(lambda model=model: self._state.record_request(model, self._clock()))
             try:
                 response = handler(request.override(model=chat_model))
             except Exception as error:
@@ -177,6 +177,7 @@ class FreeTierFailover(AgentMiddleware):
                 headers = answer.response_metadata.get("headers", {})
                 body = {"choices": [{"finish_reason": "error"}]}
                 failure = classify_failure(200, headers, body, model.provider, self._clock())
+                assert failure  # a body with an error is always a failure
             skipped[model] = self._fail(model, failure)
         raise NoModelAvailable(redact(self._nothing_left(skipped)))
 
