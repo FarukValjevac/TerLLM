@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/FarukValjevac/TerLLM/compare/v0.3.0...v0.4.0) (2026-12-20)
+
+
+### Features
+
+* add pyright type checking to CI ([#109](https://github.com/FarukValjevac/TerLLM/issues/109)) ([73772c8](https://github.com/FarukValjevac/TerLLM/commit/73772c8d8d2e40eb555df94af4d85d323fd8be49))
+
+
+### Bug Fixes
+
+* **session:** escape control characters in printed answers ([#108](https://github.com/FarukValjevac/TerLLM/issues/108)) ([e9842fc](https://github.com/FarukValjevac/TerLLM/commit/e9842fc18b85e266bdb47ec3becfd057ee19f6e8))
+
 ## [0.3.0](https://github.com/FarukValjevac/TerLLM/compare/v0.2.0...v0.3.0) (2026-12-16)
 
 
