@@ -996,14 +996,17 @@ def test_a_summary_of_older_turns_is_not_streamed_into_the_answer(tmp_path):
     assert chat.printed[-2:] == ["Finished.", BY_GEMINI]
 
 
-@pytest.mark.parametrize("words", [1, 40])
-def test_the_keys_are_looked_up_once_per_answer_however_long_it_is(tmp_path, memory_keyring, monkeypatch, words):
+@pytest.mark.parametrize("lines", [1, 3])
+def test_the_keys_are_looked_up_once_per_answer_line_however_many_pieces_it_has(
+    tmp_path, memory_keyring, monkeypatch, lines
+):
     lookups = []
     get_password = memory_keyring.get_password
     monkeypatch.setattr(memory_keyring, "get_password", lambda *args: lookups.append(args) or get_password(*args))
-    chat = Chat(tmp_path, {GEMINI: [" ".join(["word"] * words)]})
+    answer = ["word " * 40] * lines
+    chat = Chat(tmp_path, {GEMINI: ["\n".join(answer)]})
 
     chat.type(f"Hi\r{CTRL_D}")
 
-    assert chat.printed == [" ".join(["word"] * words), BY_GEMINI]
-    assert len(lookups) == 4  # once for the answer and once for the marker, for each provider
+    assert chat.printed == [*answer, BY_GEMINI]
+    assert len(lookups) == 2 * (lines + 1)  # once per answer line and once for the marker, for each provider
