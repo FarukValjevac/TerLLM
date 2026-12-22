@@ -139,11 +139,15 @@ least one provider listed its models, 1 otherwise.
 | (in the session) | The agent edits files or runs commands only after you approve each one, and plans as a to-do list. Works now. | v2 |
 | `terllm key set <provider>` / `terllm key remove <provider>` | Store or remove a Gemini or OpenRouter key in the OS keychain; `GEMINI_API_KEY` and `OPENROUTER_API_KEY` work too. Works now. | v1 |
 
-Once the first release is on [PyPI](https://pypi.org/project/terllm/), it installs on macOS and Linux with uv or
-Homebrew:
+It installs from [PyPI](https://pypi.org/project/terllm/) on macOS and Linux with uv:
 
 ```sh
 uv tool install terllm
+```
+
+Or with Homebrew, which installs a prebuilt bottle (macOS on Apple silicon and Intel, Linux x86_64):
+
+```sh
 brew install FarukValjevac/tap/terllm
 ```
 
