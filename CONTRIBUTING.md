@@ -117,6 +117,10 @@ titled `chore: release x.y.z` up to date with every merged `feat:` (next minor v
 version): the version in `pyproject.toml`, `uv.lock` and `.release-please-manifest.json`, and `CHANGELOG.md`. A test
 checks that the three versions agree. That is why pull request titles need a prefix: they become the changelog.
 
+Before each release, the maintainer runs `uv run pytest -m live`: smoke tests against the real providers (an `ask`
+per provider, a session edit, a failover). They need both a Gemini and an OpenRouter key, in the keychain or the
+environment, and spend a few free-tier requests. Plain `uv run pytest` and CI skip them.
+
 The maintainer merges the release pull request when a release is worth it; that creates the tag `vX.Y.Z` and a draft
 GitHub release. Publishing the draft is the go for PyPI and Homebrew. Agents never merge the release pull request,
 publish a release or push a tag.
