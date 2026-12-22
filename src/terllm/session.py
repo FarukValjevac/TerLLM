@@ -48,7 +48,7 @@ from prompt_toolkit.output import Output
 from terllm import report
 from terllm.agent import CallLimitReached, answer
 from terllm.config import ModelId
-from terllm.keys import KeysError, shown
+from terllm.keys import KeysError, known_keys, shown
 from terllm.middleware import NoModelAvailable
 from terllm.state import ModelStatus
 
@@ -99,6 +99,7 @@ class Session:
         self._agent: CompiledStateGraph | None = None
         self._line = ""
         self._sent = 0
+        self._known: set[str] = set()
         self._config = self._new_thread()
         self._ids = WordCompleter(lambda: [AUTO, *map(str, self._priority)], sentence=True)
         self._completer = _Completer(self._ids)
@@ -213,6 +214,7 @@ class Session:
                 answered=self._answered,
                 can_change=True,
             )
+        self._known = known_keys()
         try:
             answer(self._agent, text, self._config, partial(self._approve, prompt), self._stream)
         except BaseException:
@@ -282,12 +284,13 @@ class Session:
         return {"configurable": {"thread_id": uuid4().hex}}
 
     def _stream(self, text: str) -> None:
-        """Print a piece of the answer as it arrives: whole words only, so `shown` sees every key in one piece."""
+        """Print a piece of the answer as it arrives: whole words only, so `shown` sees every key in one piece. The
+        keys are looked up once per answer, not per piece."""
         *ended, self._line = (self._line + text).split("\n")
         for line in ended:
-            self._write(shown(line), end="\n")
+            self._write(shown(line, self._known), end="\n")
         words = self._line[: max(self._line.rfind(" "), self._line.rfind("\t")) + 1]
-        self._write(shown(words))
+        self._write(shown(words, self._known))
 
     def _write(self, line: str, end: str = "") -> None:
         """Print what is new in `line`, the current answer line as shown so far; `end` ends that line."""
@@ -298,7 +301,7 @@ class Session:
         """End the answer line being streamed, if any, so the next output starts a line of its own."""
         if self._line or self._sent:
             line, self._line = self._line, ""
-            self._write(shown(line), end="\n")
+            self._write(shown(line, self._known), end="\n")
 
     def _print(self, text: str) -> None:
         self._end_answer_line()

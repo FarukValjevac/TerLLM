@@ -600,8 +600,14 @@ def delta(model: ModelId, text: str, finish_reason: str | None = None) -> dict:
     [
         sse({"error": {"code": 429, "message": "Rate limit exceeded: free-models-per-day"}}),
         sse(delta(OPENROUTER, "", "error")),
+        sse(
+            {
+                "error": {"code": "server_error", "message": "Provider disconnected unexpectedly"},
+                "choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "error"}],
+            }
+        ),
     ],
-    ids=["error-event", "choice-error"],
+    ids=["error-event", "choice-error", "server-error"],
 )
 def test_a_streamed_error_inside_http_200_fails_over(tmp_path, memory_keyring, serve, failed):
     memory_keyring.set_password("terllm", "gemini", "gemini-key-not-real")
