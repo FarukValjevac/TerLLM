@@ -73,12 +73,15 @@ class InMemoryKeyring(KeyringBackend):
 def memory_keyring(request, monkeypatch):
     """Every test but a live one gets an empty in-memory keychain and no key environment variables."""
     if request.node.get_closest_marker("live"):
-        return None
+        yield None
+        return
     for name in ("GEMINI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(name, raising=False)
+    saved = keyring.get_keyring()
     backend = InMemoryKeyring()
     keyring.set_keyring(backend)
-    return backend
+    yield backend
+    keyring.set_keyring(saved)
 
 
 class MockServer:
