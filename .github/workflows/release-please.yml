@@ -23,9 +23,9 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      # A pull request opened with GITHUB_TOKEN starts no workflows, so the required checks are started here.
+      # A pull request opened with GITHUB_TOKEN starts no workflows, so dispatch the checks explicitly.
       # A dispatched guardrail passes only on this branch when started from here (see pr-guardrail.yml).
-      - name: Run the required checks on the release pull request
+      - name: Run checks on the release pull request
         if: steps.release.outputs.pr != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -35,3 +35,4 @@ jobs:
           branch=$(jq -r '.headBranchName' <<<"$PR")
           gh workflow run ci.yml -R "$REPO" --ref "$branch"
           gh workflow run pr-guardrail.yml -R "$REPO" --ref "$branch"
+          gh workflow run default-models.yml -R "$REPO" --ref "$branch"

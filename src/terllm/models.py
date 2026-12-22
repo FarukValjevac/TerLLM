@@ -34,9 +34,9 @@ class ListError(Exception):
     """A provider's model list could not be fetched; the message is redacted."""
 
 
-def http_client() -> httpx2.Client:
+def http_client(*, timeout: float = 5.0) -> httpx2.Client:
     """The HTTP client of one run, shared by the catalogue and every chat model."""
-    return httpx2.Client()
+    return httpx2.Client(timeout=timeout)
 
 
 def chat_model(model: ModelId, http_client: httpx2.Client | None = None) -> ChatOpenAI:
