@@ -8,7 +8,10 @@ import openai
 import platformdirs
 import pytest
 from conftest import FakeChatModel
-from langchain_core.messages import AIMessage, SystemMessage, ToolCall, ToolMessage
+from langchain.agents.middleware import TodoListMiddleware
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
+from langchain_core.messages.utils import count_tokens_approximately
+from langgraph.runtime import Runtime
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.completion import CompleteEvent
@@ -25,9 +28,10 @@ from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.limits import Failure, FailureKind
-from terllm.middleware import NoModelAvailable
+from terllm.middleware import FreeTierFailover, NoModelAvailable, SessionSummarization
 from terllm.session import COMMANDS, Session
 from terllm.state import State
+from terllm.tools import change_tools, folder_tools
 
 NOW = datetime(2026, 12, 16, 9, tzinfo=UTC)
 GEMINI = ModelId("gemini", "gemini-x")
@@ -85,8 +89,9 @@ class Chat:
     included.
     """
 
-    def __init__(self, tmp_path, replies, models=(GEMINI,), terminal=False):
+    def __init__(self, tmp_path, replies, models=(GEMINI,), terminal=False, catalog=None):
         self.models = {model: FakeChatModel(messages=iter(replies.get(model, []))) for model in models}
+        self.catalog = catalog or Catalog({})
         self.no_key = set()
         self.now = NOW
         self.builds = 0
@@ -105,7 +110,7 @@ class Chat:
     def _build(self, models, **kwargs):
         self.builds += 1
         return agent.build_agent(
-            models, self._chat_model, self.state, Catalog({}), lambda: self.now, root=self.root, **kwargs
+            models, self._chat_model, self.state, self.catalog, lambda: self.now, root=self.root, **kwargs
         )
 
     def _chat_model(self, model):
@@ -817,3 +822,98 @@ def test_an_answer_is_printed_line_by_line_with_its_control_characters_escaped(t
     assert chat.printed == [f"first\t{TRICK_SHOWN}", "second\tline", BY_GEMINI]
     assert "\x1b" not in chat.out.getvalue()
     assert "\u202e" not in chat.out.getvalue()
+
+
+def small_context():
+    return Catalog({"google": {"models": {GEMINI.model: {"limit": {"context": 3600}}}}})
+
+
+def test_session_compacts_older_turns_before_context_overflow(tmp_path):
+    old = "old detail " * 850
+    chat = Chat(
+        tmp_path,
+        {GEMINI: [old, "Summary: important earlier detail.", "Finished.", "Next."]},
+        catalog=small_context(),
+        terminal=True,
+    )
+    chat.type(f"First question.\rSecond question.\rThird question.\r{CTRL_D}")
+    first, summary, second, third = chat.models[GEMINI].calls
+    tools = [
+        *folder_tools(tmp_path),
+        *change_tools(tmp_path),
+        *TodoListMiddleware(system_prompt=agent.TODO_PROMPT, tool_description=agent.TODO_TOOL_DESCRIPTION).tools,
+    ]
+    assert count_tokens_approximately([*first, AIMessage(old), HumanMessage("Second question.")], tools=tools) > 3600
+    assert count_tokens_approximately(second, tools=tools) < 3600
+    assert "Summarize the conversation history" in summary[0].text
+    assert old.strip() in summary[0].text
+    assert any("Summary: important earlier detail." in message.text for message in second)
+    assert any(message.text == "Second question." for message in second)
+    assert any("Summary: important earlier detail." in message.text for message in third)
+    assert not any(old == message.text for message in third)
+    output = chat.out.getvalue()
+    assert "\x1b[0;90mSummarised older conversation turns." in output
+    assert "Finished." in output and "Next." in output
+
+
+def test_failed_summary_preserves_history_for_normal_failover(tmp_path):
+    old = "old detail " * 850
+    chat = Chat(
+        tmp_path,
+        {
+            GEMINI: [old, rate_limited()],
+            OPENROUTER: [rate_limited(), "Fallback answer."],
+        },
+        models=(GEMINI, OPENROUTER),
+        catalog=small_context(),
+    )
+    # Both summary attempts fail; the checkpoint stays at the last answered turn.
+    chat.type(f"First question.\rSecond question.\r{CTRL_D}")
+    assert not any("Summarised older conversation turns." in line for line in chat.printed)
+    assert "Summarize the conversation history" in chat.models[GEMINI].calls[-1][0].text
+    assert "Summarize the conversation history" in chat.models[OPENROUTER].calls[-1][0].text
+    # Failed compaction must not turn the old history into a fabricated summary.
+    state = chat.session._agent.get_state(chat.session._config).values
+    assert any(message.text == old for message in state["messages"])
+
+
+def test_compaction_keeps_the_entire_parallel_tool_exchange(tmp_path):
+    # A cutoff in the recent tool results must preserve both results and their shared call.
+    model = FakeChatModel(messages=iter(["Earlier user question and answer."]))
+    failover = FreeTierFailover(
+        [GEMINI], lambda _: model, State(tmp_path / "state.json"), Catalog({}), lambda: NOW, lambda _: None
+    )
+    notices = []
+    middleware = SessionSummarization(model, 200, failover, notices.append)
+    calls = AIMessage("", tool_calls=[EDIT, SHELL])
+    results = [
+        ToolMessage("tool result " * 45, tool_call_id=EDIT["id"]),
+        ToolMessage("short result", tool_call_id=SHELL["id"]),
+    ]
+    recent = [calls, *results, AIMessage("Done."), HumanMessage("Next question.")]
+    history = [HumanMessage("first question " * 100), AIMessage("First answer."), HumanMessage("Next task."), *recent]
+    update = middleware.before_model({"messages": history}, Runtime())
+
+    assert update is not None
+    assert all(message in update["messages"] for message in recent)
+    assert "first question" in model.calls[0][0].text
+    assert "tool result " * 45 not in model.calls[0][0].text
+    assert notices == ["Summarised older conversation turns."]
+
+    # The same long history during a tool-using turn must not be altered before answering.
+    assert middleware.before_model({"messages": history[:-2]}, Runtime()) is None
+    assert len(model.calls) == 1
+
+
+@pytest.mark.parametrize("summary", ["", "too long " * 200])
+def test_empty_or_nonshrinking_summary_does_not_replace_history(tmp_path, summary):
+    model = FakeChatModel(messages=iter([summary]))
+    failover = FreeTierFailover(
+        [GEMINI], lambda _: model, State(tmp_path / "state.json"), Catalog({}), lambda: NOW, lambda _: None
+    )
+    notices = []
+    middleware = SessionSummarization(model, 200, failover, notices.append)
+    history = [HumanMessage("First question " * 100), AIMessage("First answer."), HumanMessage("Next question.")]
+    assert middleware.before_model({"messages": history}, Runtime()) is None
+    assert len(model.calls) == 1
+    assert not notices

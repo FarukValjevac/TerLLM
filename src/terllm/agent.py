@@ -29,6 +29,8 @@ The middleware, outermost first:
   kept in the state (`todos`), in a session across turns.
 - `SystemAsString`, with `can_change` only, comes right after it and sends the system message as one string again, so
   no provider depends on array support for the system role.
+- `SessionSummarization`, with a checkpointer and known context limits only, compacts completed turns before the
+  next question reaches the failover. Its summary uses that same failover without tools.
 - `FreeTierFailover` wraps every model call.
 - `ToolCallLines` sends one line per tool call but `write_todos` to `notify`, the same `notify` as the failover's
   notices and the plan, so all arrive in the order they happen.
@@ -56,7 +58,8 @@ from langchain.agents.middleware.human_in_the_loop import ActionRequest
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
@@ -65,7 +68,7 @@ from langgraph.types import Command
 from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
-from terllm.middleware import FreeTierFailover, PlanLines, SystemAsString, ToolCallLines
+from terllm.middleware import FreeTierFailover, PlanLines, SessionSummarization, SystemAsString, ToolCallLines
 from terllm.state import State
 from terllm.tools import change_tools, folder_tools
 
@@ -145,29 +148,52 @@ def build_agent(
     """
     tools = folder_tools(root)
     approval, planning = [], []
+    first_model = _first_with_key(models, chat_model)
+    failover = FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered)
+    summarization = []
+    middleware_tools = []
+    system_prompt = CHANGING_PROMPT if can_change else SYSTEM_PROMPT
     if can_change:
         changes = change_tools(root)
         tools += changes
         approval = [
             HumanInTheLoopMiddleware({tool.name: {"allowed_decisions": ["approve", "reject"]} for tool in changes})
         ]
+        todo = TodoListMiddleware(system_prompt=TODO_PROMPT, tool_description=TODO_TOOL_DESCRIPTION)
+        middleware_tools = todo.tools
         planning = [
             PlanLines(notify),
-            TodoListMiddleware(system_prompt=TODO_PROMPT, tool_description=TODO_TOOL_DESCRIPTION),
+            todo,
             SystemAsString(),
         ]
+    if checkpointer is not None:
+        contexts = [
+            info.context
+            for model in models
+            if (info := catalog.lookup(model)) is not None and info.context and info.tool_call is not False
+        ]
+        if contexts:
+            overhead = count_tokens_approximately(
+                [SystemMessage(system_prompt + (TODO_PROMPT if can_change else ""))],
+                tools=[*tools, *middleware_tools],
+            )
+            # Leave a fifth of the context for estimation error and the answer.
+            budget = min(contexts) * 4 // 5 - overhead
+            if budget > 0:
+                summarization = [SessionSummarization(first_model, budget, failover, notify)]
     middleware = [
         *approval,
         ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),
         ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="error"),
         *planning,
-        FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered),
+        *summarization,
+        failover,
         ToolCallLines(notify),
     ]
     return create_agent(
-        model=_first_with_key(models, chat_model),
+        model=first_model,
         tools=tools,
-        system_prompt=CHANGING_PROMPT if can_change else SYSTEM_PROMPT,
+        system_prompt=system_prompt,
         middleware=middleware,
         checkpointer=checkpointer,
     )
