@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from terllm import cli
 from terllm.config import DEFAULT_PRIORITY
 from terllm.keys import ENV_VARS, KeysError, read_key, redact
+from terllm.session import Session
 
 pytestmark = pytest.mark.live
 
@@ -92,12 +93,20 @@ def test_ask_fails_over_to_the_other_provider(home, keys, tmp_path):
 def test_session_applies_an_approved_edit(home, keys, tmp_path, monkeypatch):
     home(priority=[FIRST["gemini"], FIRST["openrouter"]])
     monkeypatch.setattr(cli, "_is_terminal", lambda: True)
+    asked = []
+
+    def approve(self, prompt, actions):
+        """Approves every edit and refuses every command, so a real model never runs one on this machine."""
+        asked.extend(action["name"] for action in actions)
+        return [action["name"] == "edit_file" for action in actions]
+
+    monkeypatch.setattr(Session, "_approve", approve)
 
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-        pipe.send_text(f"In notes.txt, replace the word hello with bye. Use edit_file.\ry\r{CTRL_D}")
+        pipe.send_text(f"In notes.txt, replace the word hello with bye. Use edit_file.\r{CTRL_D}")
         result = runner.invoke(cli.app, [])
 
     assert_no_key(keys, tmp_path, result)
     assert result.exit_code == 0, failed(result)
-    assert "Edit notes.txt:" in result.stdout, failed(result)
+    assert "edit_file" in asked, failed(result)
     assert (tmp_path / "project" / "notes.txt").read_text() == "bye world\n"
