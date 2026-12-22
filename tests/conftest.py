@@ -21,7 +21,9 @@ def _no_network(*args, **kwargs):
 
 
 @pytest.fixture(autouse=True)
-def block_network(monkeypatch):
+def block_network(request, monkeypatch):
+    if request.node.get_closest_marker("live"):
+        return
     monkeypatch.setattr(socket.socket, "connect", _no_network)
     monkeypatch.setattr(socket.socket, "connect_ex", _no_network)
     monkeypatch.setattr(socket, "create_connection", _no_network)
@@ -68,13 +70,18 @@ class InMemoryKeyring(KeyringBackend):
 
 
 @pytest.fixture(autouse=True)
-def memory_keyring(monkeypatch):
-    """Every test gets an empty in-memory keychain and no key environment variables."""
+def memory_keyring(request, monkeypatch):
+    """Every test but a live one gets an empty in-memory keychain and no key environment variables."""
+    if request.node.get_closest_marker("live"):
+        yield None
+        return
     for name in ("GEMINI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(name, raising=False)
+    saved = keyring.get_keyring()
     backend = InMemoryKeyring()
     keyring.set_keyring(backend)
-    return backend
+    yield backend
+    keyring.set_keyring(saved)
 
 
 class MockServer:
