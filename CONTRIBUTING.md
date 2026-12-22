@@ -129,12 +129,17 @@ Publishing the draft starts `release.yml`. It stops when the tag is not `v` plus
 runs the tests and builds with `uv build`. The `pypi` environment then waits for the maintainer's approval and
 publishes with PyPI trusted publishing: no token is stored anywhere. Next, `uvx terllm@<version> --version` must work
 on Linux and macOS; it retries for five minutes while PyPI's index catches up. Then `homebrew-formula` writes
-`Formula/terllm.rb` from the release on PyPI with freshly resolved resources, and it must install from source and pass
-`brew test` on Linux and macOS. Last, `homebrew-publish` asks for the `pypi` approval once more and pushes the formula
-to [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap) when it changed; only this job, which runs no package
-code, sees `PACKAGES_TOKEN`. If a run fails before publishing, fix it and run `release.yml` by hand on the tag
-(Actions, "Run workflow", use workflow from: the tag). If only a Homebrew job fails, re-run it: a second run for the
-same version commits nothing unless a dependency was released in between.
+`Formula/terllm.rb` from the release on PyPI with freshly resolved resources. `homebrew-bottle` builds a bottle of it
+on macOS arm64, macOS Intel (both macOS 15) and Linux, `bottle-upload` attaches the bottles to the GitHub release, and
+`homebrew-bottle-merge` adds their `bottle do` block to the formula. `homebrew-pour` then installs that formula from
+the bottles on all three systems, failing if brew builds from source, and runs `brew test` and `terllm --version`.
+Last, `homebrew-publish` asks for the `pypi` approval once more and pushes the formula to
+[homebrew-tap](https://github.com/FarukValjevac/homebrew-tap); only this job, which runs no package code, sees
+`PACKAGES_TOKEN`. If a run fails before publishing, fix it and run `release.yml` by hand on the tag (Actions, "Run
+workflow", use workflow from: the tag). If only a Homebrew job fails, re-run the failed jobs. Re-running a release
+that already reached the tap builds new bottles with the next rebuild number (`...bottle.1.tar.gz`) and pushes them
+to the tap; the old bottles stay on the release. `bottle-upload` never overwrites a bottle on the release: if one with
+the same name is there, it fails, and the bottle may be deleted by hand only if the tap does not use it.
 
 Once, before the first release: on pypi.org, add a pending trusted publisher for the project `terllm` with owner
 `FarukValjevac`, repository `TerLLM`, workflow `release.yml` and environment `pypi`. Add `PACKAGES_TOKEN`, a

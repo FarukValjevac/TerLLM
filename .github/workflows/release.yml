@@ -87,11 +87,11 @@ jobs:
           echo "::error title=Install check::uvx terllm@$version --version failed for 5 minutes on $RUNNER_OS."
           exit 1
 
-  # Writes Formula/terllm.rb from this release on PyPI and installs it. The whole formula is written and its
+  # Writes Formula/terllm.rb from this release on PyPI; homebrew-bottle builds it. The whole formula is written and its
   # resources resolved again on every run, so a second run for one version produces the same file unless a dependency
   # was released in between, and then the newer resources are wanted. Resolving runs package code from PyPI, so this
   # job holds no secret. Resources are resolved on Linux, where keyring also needs secretstorage and cryptography;
-  # that superset installs on macOS too, which homebrew-macos checks.
+  # that superset installs on macOS too, which homebrew-bottle checks by building it there.
   homebrew-formula:
     needs: verify
     runs-on: ubuntu-latest
@@ -100,11 +100,12 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
+      - if: runner.os == 'Linux'
+        run: echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
       - name: Write Formula/terllm.rb
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           version=${TAG#v}
           read -r url sha < <(curl -fsS "https://pypi.org/pypi/terllm/$version/json" \
             | jq -r '.urls[] | select(.packagetype == "sdist") | "\(.url) \(.digests.sha256)"')
@@ -144,55 +145,166 @@ jobs:
           brew update-python-resources --version="$version" --ignore-main-package-cooldown FarukValjevac/tap/terllm
           mkdir -p "$RUNNER_TEMP/formula"
           cp "$formula" "$RUNNER_TEMP/formula/terllm.rb"
-      - name: brew installs the formula
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          brew install --build-from-source FarukValjevac/tap/terllm
-          brew test FarukValjevac/tap/terllm
-          terllm --version | grep -F "${TAG#v}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: formula
           path: ${{ runner.temp }}/formula/terllm.rb
           if-no-files-found: error
 
-  # Installs exactly the file homebrew-formula made, so the formula that is pushed has installed on both systems.
-  homebrew-macos:
+  # Builds a bottle of exactly the file homebrew-formula made on each system, so that installing takes seconds and
+  # needs no Rust. macos-15 and macos-15-intel are pinned rather than macos-latest: a bottle pours on its own macOS
+  # version and newer ones, so the oldest supported runner covers the most users. Building runs package code, so
+  # this job holds no secret and no write permission; bottle-upload attaches the result to the release.
+  homebrew-bottle:
     needs: homebrew-formula
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     permissions: {}
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
+      - if: runner.os == 'Linux'
+        run: echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: formula
           path: ${{ runner.temp }}/formula
-      - name: brew installs the formula
+      - name: brew builds the bottle
         env:
           TAG: ${{ github.ref_name }}
         run: |
           brew tap FarukValjevac/tap
           cp "$RUNNER_TEMP/formula/terllm.rb" "$(brew --repository FarukValjevac/tap)/Formula/terllm.rb"
           brew trust --formula FarukValjevac/tap/terllm
-          brew install --build-from-source FarukValjevac/tap/terllm
+          brew install --build-bottle FarukValjevac/tap/terllm
+          mkdir -p "$RUNNER_TEMP/bottle"
+          cd "$RUNNER_TEMP/bottle"
+          brew bottle --json --root-url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" \
+            FarukValjevac/tap/terllm
+          # brew bottle writes terllm--<version>..., but the formula downloads root_url/terllm-<version>...
+          read -r local_name name < <(jq -r '.[].bottle.tags[] | "\(.local_filename) \(.filename)"' ./*.bottle.json)
+          mv "$local_name" "$name"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bottle-${{ matrix.os }}
+          path: ${{ runner.temp }}/bottle/
+          if-no-files-found: error
+
+  # Runs no brew and no package code: it only attaches the bottles to this release, where the formula's root_url
+  # points. It is the only job that can write to this repository.
+  bottle-upload:
+    needs: homebrew-bottle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # gh release upload
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bottle-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bottles
+      - name: Attach the bottles to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        # Never overwrite a bottle: the tap may already point at it, and a new checksum would break every install.
+        run: |
+          existing=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for bottle in "$RUNNER_TEMP"/bottles/*.bottle.tar.gz; do
+            name=$(basename "$bottle")
+            if grep -qxF "$name" <<<"$existing"; then
+              echo "::error title=Homebrew::$name is already on release $TAG; delete it if the tap does not use it."
+              exit 1
+            fi
+          done
+          gh release upload "$TAG" "$RUNNER_TEMP"/bottles/*.bottle.tar.gz -R "$GITHUB_REPOSITORY"
+
+  # Merges the bottle do block of every system into the formula. brew loads the formula, which holds no package code.
+  homebrew-bottle-merge:
+    needs: homebrew-bottle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - if: runner.os == 'Linux'
+        run: echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: ${{ runner.temp }}/formula
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bottle-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bottles
+      - name: Write the bottle do block into Formula/terllm.rb
+        run: |
+          brew tap FarukValjevac/tap
+          formula="$(brew --repository FarukValjevac/tap)/Formula/terllm.rb"
+          cp "$RUNNER_TEMP/formula/terllm.rb" "$formula"
+          brew trust --formula FarukValjevac/tap/terllm
+          cd "$RUNNER_TEMP/bottles"
+          brew bottle --merge --write --no-commit ./*.bottle.json
+          mkdir -p "$RUNNER_TEMP/bottled"
+          cp "$formula" "$RUNNER_TEMP/bottled/terllm.rb"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bottled-formula
+          path: ${{ runner.temp }}/bottled/terllm.rb
+          if-no-files-found: error
+
+  # Installs the formula that will be pushed, from the bottles on the release, on each system. It fails if brew
+  # built from source instead, because then a user would wait for Rust too.
+  homebrew-pour:
+    needs: [bottle-upload, homebrew-bottle-merge]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions: {}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - if: runner.os == 'Linux'
+        run: echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bottled-formula
+          path: ${{ runner.temp }}/formula
+      - name: brew pours the bottle
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          brew tap FarukValjevac/tap
+          cp "$RUNNER_TEMP/formula/terllm.rb" "$(brew --repository FarukValjevac/tap)/Formula/terllm.rb"
+          brew trust --formula FarukValjevac/tap/terllm
+          brew install FarukValjevac/tap/terllm
+          if ! brew info --json=v2 FarukValjevac/tap/terllm | jq -e '.formulae[0].installed[0].poured_from_bottle'; then
+            echo "::error title=Homebrew::brew built terllm from source on $RUNNER_OS instead of pouring the bottle."
+            exit 1
+          fi
           brew test FarukValjevac/tap/terllm
           terllm --version | grep -F "${TAG#v}"
 
-  # Runs no brew and no package code: it only commits the tested formula. PACKAGES_TOKEN (Contents read/write on
-  # homebrew-tap only) is a secret of the pypi environment, so this job runs there and holds it alone.
+  # Runs no brew and no package code: it only commits the formula whose bottles poured. PACKAGES_TOKEN (Contents
+  # read/write on homebrew-tap only) is a secret of the pypi environment, so this job runs there and holds it alone.
   homebrew-publish:
-    needs: [homebrew-formula, homebrew-macos]
+    needs: homebrew-pour
     runs-on: ubuntu-latest
     environment: pypi
     permissions: {}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: formula
+          name: bottled-formula
           path: ${{ runner.temp }}/formula
       - name: Push Formula/terllm.rb to the tap
         env:
