@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import socket
 import time
 from itertools import chain
@@ -10,6 +12,9 @@ import pytest
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 from langchain_core.language_models import GenericFakeChatModel
+from langchain_core.messages import AIMessageChunk
+from langchain_core.messages.tool import tool_call_chunk as create_tool_call_chunk
+from langchain_core.outputs import ChatGenerationChunk
 from pydantic import Field
 
 os.environ["TZ"] = "UTC"
@@ -44,6 +49,28 @@ class FakeChatModel(GenericFakeChatModel):
             raise reply
         self.messages = chain([reply], self.messages)
         return super()._generate(messages, stop, run_manager, **kwargs)
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        """Stream the reply word by word as providers do, then its tool calls and metadata in a last chunk."""
+        reply = self._generate(messages, stop, run_manager, **kwargs).generations[0].message
+        calls = [
+            create_tool_call_chunk(name=call["name"], args=json.dumps(call["args"]), id=call["id"], index=index)
+            for index, call in enumerate(reply.tool_calls)
+        ]
+        pieces = [AIMessageChunk(piece, id=reply.id) for piece in re.split(r"(\s)", reply.text) if piece]
+        last = AIMessageChunk(
+            "",
+            id=reply.id,
+            tool_call_chunks=calls,
+            response_metadata=reply.response_metadata,
+            usage_metadata=reply.usage_metadata,
+            chunk_position="last",
+        )
+        for piece in [*pieces, last]:
+            chunk = ChatGenerationChunk(message=piece)
+            if run_manager:
+                run_manager.on_llm_new_token(piece.text, chunk=chunk)
+            yield chunk
 
     def bind_tools(self, tools, **kwargs):
         return self

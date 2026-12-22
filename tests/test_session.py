@@ -9,8 +9,9 @@ import platformdirs
 import pytest
 from conftest import FakeChatModel
 from langchain.agents.middleware import TodoListMiddleware
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolCall, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
+from langchain_core.outputs import ChatGenerationChunk
 from langgraph.runtime import Runtime
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import create_app_session
@@ -917,3 +918,79 @@ def test_empty_or_nonshrinking_summary_does_not_replace_history(tmp_path, summar
     assert middleware.before_model({"messages": history}, Runtime()) is None
     assert len(model.calls) == 1
     assert not notices
+
+
+class Snapshots(io.StringIO):
+    """Output that keeps what was printed at every flush, to see it grow."""
+
+    def __init__(self):
+        super().__init__()
+        self.flushed = []
+
+    def flush(self):
+        self.flushed.append(self.getvalue())
+
+
+def test_the_answer_grows_on_screen_word_by_word_before_its_marker(tmp_path):
+    chat = Chat(tmp_path, {GEMINI: ["One two\nthree"]})
+    chat.out = Snapshots()
+    chat.session._output = PlainTextOutput(chat.out)
+
+    chat.type(f"Hi\r{CTRL_D}")
+
+    growing = list(dict.fromkeys(value for value in chat.out.flushed if "One" in value))
+    assert growing[:3] == ["One ", "One two\r\n", "One two\r\nthree\r\n"]
+    assert chat.printed == ["One two", "three", BY_GEMINI]
+
+
+class Chopping(FakeChatModel):
+    """Streams the text of its reply in pieces of three characters, cutting through words, keys and escapes."""
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        chunks = [chunk.message for chunk in super()._stream(messages, stop, None, **kwargs)]
+        text = "".join(chunk.text for chunk in chunks)
+        pieces = [AIMessageChunk(text[start : start + 3]) for start in range(0, len(text), 3)]
+        for piece in [*pieces, AIMessageChunk("", tool_call_chunks=chunks[-1].tool_call_chunks)]:
+            chunk = ChatGenerationChunk(message=piece)
+            if run_manager:
+                run_manager.on_llm_new_token(piece.text, chunk=chunk)
+            yield chunk
+
+
+def test_a_streamed_answer_is_redacted_and_escaped_even_when_pieces_cut_a_key_or_an_escape(tmp_path, monkeypatch):
+    key = "sk-or-v1-abcdefghijklmnopqrstuvwxyz"
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    chat = Chat(tmp_path, {})
+    chat.models[GEMINI] = Chopping(messages=iter([f"key {key} here\tand {TRICK}\n\nlast {key}"]))
+
+    chat.type(f"Hi\r{CTRL_D}")
+
+    assert chat.printed == [f"key [REDACTED] here\tand {TRICK_SHOWN}", "", "last [REDACTED]", BY_GEMINI]
+    assert key[:8] not in chat.out.getvalue()
+    assert "\x1b" not in chat.out.getvalue()
+
+
+def test_text_before_a_change_ends_its_line_before_the_change_and_the_answer_follows(tmp_path):
+    (tmp_path / "notes.txt").write_text("hello\n")
+    chat = Chat(tmp_path, {GEMINI: [AIMessage("Changing it", tool_calls=[EDIT]), "Changed it."]})
+
+    chat.type(f"Change hello to bye.\ry\r{CTRL_D}")
+
+    assert chat.printed[0] == "Changing it"
+    assert chat.printed[1] == "Edit notes.txt:"
+    assert chat.printed[-3:] == ["edit_file notes.txt", "Changed it.", BY_GEMINI]
+    assert (tmp_path / "notes.txt").read_text() == "bye\n"
+
+
+def test_a_summary_of_older_turns_is_not_streamed_into_the_answer(tmp_path):
+    old = "old detail " * 850
+    chat = Chat(
+        tmp_path,
+        {GEMINI: [old, "Summary: important earlier detail.", "Finished."]},
+        catalog=small_context(),
+    )
+
+    chat.type(f"First\rSecond\r{CTRL_D}")
+
+    assert "Summary" not in chat.out.getvalue()
+    assert chat.printed[-2:] == ["Finished.", BY_GEMINI]

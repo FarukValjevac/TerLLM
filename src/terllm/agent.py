@@ -63,7 +63,7 @@ from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import Command
+from langgraph.types import Command, StreamMode
 
 from terllm.catalog import Catalog
 from terllm.config import ModelId
@@ -204,26 +204,37 @@ def answer(
     prompt: str,
     config: RunnableConfig | None = None,
     approve: Callable[[list[ActionRequest]], list[bool]] | None = None,
+    write: Callable[[str], None] | None = None,
 ) -> str:
     """Run `agent` on one prompt and return the text of its answer.
 
-    An agent built with `can_change` stops before every change: `approve` gets the calls of that model turn, in order,
-    and returns a yes or no for each, and the run goes on until it answers. Raises `NoModelAvailable` when no model can
-    answer and `CallLimitReached` when the agent stops at a call limit.
+    With `write`, the run streams (LangGraph's `messages` stream mode): `write` gets the text of the agent's own model
+    calls as it arrives, the text of a turn that goes on to call tools too; not the summaries of older turns, which
+    run in another node. An agent built with `can_change` stops before every change: `approve` gets the calls of that
+    model turn, in order, and returns a yes or no for each, and the run goes on until it answers. Raises
+    `NoModelAvailable` when no model can answer and `CallLimitReached` when the agent stops at a call limit.
     """
+    request: dict | Command = {"messages": [HumanMessage(prompt)]}
+    run: RunnableConfig | None = config
+    modes: list[StreamMode] = ["values", "messages"] if write else ["values"]
+    messages, interrupts = [], ()
     try:
-        result = agent.invoke({"messages": [HumanMessage(prompt)]}, config)
-        while "__interrupt__" in result:
+        while True:
+            for part in agent.stream(request, run, stream_mode=modes, version="v2"):
+                if part["type"] == "values":
+                    messages, interrupts = part["data"]["messages"], part["interrupts"]
+                elif write and part["type"] == "messages":
+                    chunk, metadata = part["data"]
+                    if metadata.get("langgraph_node") == "model" and isinstance(chunk, AIMessage) and chunk.text:
+                        write(chunk.text)
+            if not interrupts:
+                break
             assert approve and config  # only an agent with a checkpointer stops, and its caller gave both
-            [stop] = result["__interrupt__"]
+            [stop] = interrupts
             decisions = [{"type": "approve" if yes else "reject"} for yes in approve(stop.value["action_requests"])]
+            request = Command(resume={"decisions": decisions})
             # The run stopped on the thread's newest checkpoint, not on the one `config` may name.
-            thread: RunnableConfig = {
-                **config,
-                "configurable": {"thread_id": config.get("configurable", {})["thread_id"]},
-            }
-            result = agent.invoke(Command(resume={"decisions": decisions}), thread)
-        messages = result["messages"]
+            run = {**config, "configurable": {"thread_id": config.get("configurable", {})["thread_id"]}}
     except ModelCallLimitExceededError as error:
         raise CallLimitReached(
             f"Stopped: the agent used its {error.run_limit} model calls for one question without an answer. "
