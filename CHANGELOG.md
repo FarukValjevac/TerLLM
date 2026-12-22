@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/FarukValjevac/TerLLM/compare/v0.4.1...v0.5.0) (2026-12-22)
+
+
+### Features
+
+* summarize older session turns before context overflow ([#114](https://github.com/FarukValjevac/TerLLM/issues/114)) ([8dbf3a9](https://github.com/FarukValjevac/TerLLM/commit/8dbf3a95ab70c65b0e719b9670bb3620537906c1))
+
 ## [0.4.1](https://github.com/FarukValjevac/TerLLM/compare/v0.4.0...v0.4.1) (2026-12-20)
 
 
