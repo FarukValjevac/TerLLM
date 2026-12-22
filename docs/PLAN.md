@@ -112,7 +112,8 @@ on with #29, `ask` never gets them, and v1 is done without them.
 ## Open points
 
 - **Default model order.** `DEFAULT_PRIORITY` in `config.py` was checked against both providers on 2026-12-14; the
-  IDs change fast, so check them again before each release.
+  IDs change fast. The [default model catalogue workflow](../.github/workflows/default-models.yml) checks them weekly
+  and on the release pull request. Run it locally with `uv run python -m terllm.check_defaults`.
 - **Gemini's limits are per project, not per key**, and not published. v1 trusts the 429s it receives and does not
   predict limits.
 - **LangChain moves fast.** Pin the versions in `uv.lock` and check the middleware API against the current docs when a
