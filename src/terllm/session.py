@@ -20,7 +20,7 @@ The agent can edit files and run commands in the folder `root`, each only after 
 shows it and asks. A command is shown in full with the folder it runs in; an edit as its path and a diff of at most
 `MAX_SHOWN` lines of `MAX_SHOWN_CHARS` characters, every cut marked and counted in the question, where `a` shows the
 whole diff. Everything shown is redacted and its control characters escaped, so it cannot fake lines on the
-terminal. A change a subagent asks for is headed by its task, cut as diff lines are. Only `y` or `yes` approves;
+terminal. A change a subagent asks for is headed by its task, cut to `MAX_SHOWN_CHARS`. Only `y` or `yes` approves;
 anything else, Enter, Ctrl-C or Ctrl-D refuses that one change, the agent hears so and the turn goes on: Ctrl-C
 while the agent works, also in a subagent, cancels it. A cancelled turn is rolled back like any other, but the
 changes already made to files stay.
