@@ -1256,3 +1256,15 @@ def test_a_key_stored_between_answers_is_redacted_in_the_next_one(tmp_path, monk
 
     assert "Key [REDACTED] here." in chat.printed
     assert key not in chat.out.getvalue()
+
+
+def test_a_subagent_shows_its_line_and_leaves_nothing_in_the_conversations_file(tmp_path):
+    (tmp_path / "main.py").write_text("print('hello')\n")
+    replies = [calling("task", description="Survey main.py."), calling("read_file", path="main.py"), "Hi.", "Done."]
+    chat = Chat(tmp_path, {GEMINI: replies})
+
+    chat.type(f"What does main.py do?\r{CTRL_D}")
+
+    assert chat.printed[:3] == ["task Survey main.py.", "read_file main.py", "Done."]
+    rows = chat.checkpointer.conn.execute("SELECT DISTINCT checkpoint_ns FROM checkpoints").fetchall()
+    assert rows == [("",)]

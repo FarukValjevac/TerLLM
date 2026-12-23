@@ -698,7 +698,7 @@ def test_the_agent_hands_a_part_to_a_subagent_and_uses_its_answer(tmp_path):
 
 
 def test_a_subagent_fails_over_like_the_main_agent(tmp_path):
-    """Both agents share the state, so the main agent's next call skips the limited model too, with its own notice."""
+    """Both agents share the state and the notices sent, so the main agent skips the limited model without a repeat."""
     gemini = FakeChatModel(messages=iter([SURVEY, rate_limited()]))
     openrouter = FakeChatModel(messages=iter(["From the second model.", "Done."]))
     models = {GEMINI: gemini, OPENROUTER: openrouter}
@@ -708,7 +708,7 @@ def test_a_subagent_fails_over_like_the_main_agent(tmp_path):
     assert answer == "Done."
     assert task_result(openrouter.calls[-1]) == "From the second model."
     switch = f"{GEMINI}: rate limited until 09:02:00 UTC. Using {OPENROUTER}."
-    assert notices == ["task Survey main.py and say what it does.", switch, switch]
+    assert notices == ["task Survey main.py and say what it does.", switch]
 
 
 def test_a_subagent_over_its_call_limit_returns_the_limit_message_and_the_main_run_goes_on(tmp_path):
@@ -724,8 +724,15 @@ def test_a_subagent_over_its_call_limit_returns_the_limit_message_and_the_main_r
     )
 
 
+def rejected() -> openai.BadRequestError:
+    """A request the model refused, which leaves no cooldown behind."""
+    request = httpx2.Request("POST", "https://example.invalid/chat/completions")
+    response = httpx2.Response(400, json={"error": {"code": 400, "message": "bad request"}}, request=request)
+    return openai.BadRequestError("rejected", response=response, body=None)
+
+
 def test_a_subagent_without_a_model_returns_why_and_the_main_run_goes_on(tmp_path):
-    model = FakeChatModel(messages=iter([SURVEY, unauthorized(), "Done."]))
+    model = FakeChatModel(messages=iter([SURVEY, rejected(), "Done."]))
 
     answer, _ = ask(tmp_path, lambda model_id: model, models=(GEMINI,))
 
@@ -757,3 +764,55 @@ def test_a_streamed_answer_shows_only_the_main_agents_text(tmp_path):
 
     assert agent.answer(built, "Survey it.", THREAD, write=written.append) == "Done."
     assert "".join(written) == "Done."
+
+
+def test_a_provider_that_refused_its_key_in_a_subagent_stays_skipped_by_the_main_agent(tmp_path):
+    gemini = FakeChatModel(messages=iter([SURVEY, unauthorized()]))
+    openrouter = FakeChatModel(messages=iter(["From the second model.", "Done."]))
+    models = {GEMINI: gemini, OPENROUTER: openrouter}
+
+    answer, _ = ask(tmp_path, models.__getitem__)
+
+    assert answer == "Done."
+    assert len(gemini.calls) == 2
+
+
+def test_two_task_calls_in_one_turn_both_come_back(tmp_path):
+    first, second = (tool_call("task", n, description=f"Part {n}.") for n in (1, 2))
+    model = FakeChatModel(messages=iter([calling(first, second), "An answer.", "An answer.", "Done."]))
+
+    answer, notices = ask(tmp_path, lambda model_id: model)
+
+    assert answer == "Done."
+    assert sorted(notices) == ["task Part 1.", "task Part 2."]
+    results = [message for message in model.calls[-1] if isinstance(message, ToolMessage)]
+    assert [result.content for result in results] == ["An answer.", "An answer."]
+
+
+def test_a_run_calls_task_at_most_its_limit_and_goes_on(tmp_path):
+    calls = [tool_call("task", n, description=f"Part {n}.") for n in range(agent.TASK_CALL_LIMIT + 1)]
+    answers = ["An answer."] * agent.TASK_CALL_LIMIT
+    model = FakeChatModel(messages=iter([calling(*calls), *answers, "Done."]))
+
+    answer, notices = ask(tmp_path, lambda model_id: model)
+
+    assert answer == "Done."
+    assert len(notices) == agent.TASK_CALL_LIMIT
+    results = [message for message in model.calls[-1] if isinstance(message, ToolMessage)]
+    assert [result.status for result in results].count("error") == 1
+
+
+def test_an_agent_that_changes_files_always_has_task(tmp_path):
+    with pytest.raises(ValueError):
+        agent.build_agent(
+            [GEMINI],
+            lambda model_id: FakeChatModel(messages=iter([])),
+            State(tmp_path / "state.json"),
+            Catalog({}),
+            lambda: NOW,
+            [].append,
+            tmp_path,
+            InMemorySaver(),
+            can_change=True,
+            delegate=False,
+        )

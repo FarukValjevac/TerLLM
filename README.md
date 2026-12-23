@@ -84,6 +84,7 @@ Call limits stop an agent that loops: one question gets at most 15 model calls (
 one call does not count) and 30 tool calls. At a limit the agent stops without an answer and says which limit it
 reached: `ask` on stderr with exit code 4, the session as a dimmed notice, after which it goes on as if the question
 had not been asked. Ask something narrower to stay under them.
+Each subagent has the same limits of its own, and one question starts at most 3, so it costs at most 60 model calls.
 
 `terllm` on its own starts a session: type a question, get the answer, and ask a follow-up; the session remembers
 the conversation, also after you leave: `terllm` started again in the same folder goes on where you left off, each
