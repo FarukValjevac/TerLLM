@@ -1,11 +1,11 @@
 """The interactive session: one conversation with the agent, until the user leaves with Ctrl-D or `/exit`.
 
 The conversation is kept by LangGraph's `SqliteSaver` in one SQLite file in TerLLM's data folder, readable by the user
-only, on one thread per conversation. Each turn starts from the checkpoint the last answered turn left, so a turn that
-does not finish (Ctrl-C, no model available, no key) leaves nothing behind: neither its question nor a tool call
-without its result reaches the model again. The same file remembers each folder's last thread and the checkpoint its
-last answered turn left, so starting the session again in a folder continues that conversation. `/clear` starts a new
-thread, which becomes the folder's last.
+only, on one thread per conversation, every key in it redacted before it is written. Each turn starts from the
+checkpoint the last answered turn left, so a turn that does not finish (Ctrl-C, no model available, no key) leaves
+nothing behind: neither its question nor a tool call without its result reaches the model again. The same file
+remembers each folder's last thread and the checkpoint its last answered turn left, so starting the session again in a
+folder continues that conversation. `/clear` starts a new thread, which becomes the folder's last.
 
 The agent is built on the first turn and kept, so its `FreeTierFailover` serves the session. The checkpointer, the
 thread and the providers that refused their key belong to the session, not to the agent: `/model` builds the agent
@@ -39,9 +39,11 @@ from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
+import ormsgpack
 import platformdirs
 from langchain.agents.middleware.human_in_the_loop import ActionRequest
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph.state import CompiledStateGraph
 from prompt_toolkit import PromptSession, print_formatted_text
@@ -53,7 +55,7 @@ from prompt_toolkit.output import Output
 from terllm import report
 from terllm.agent import CallLimitReached, answer
 from terllm.config import ModelId
-from terllm.keys import KeysError, known_keys, shown
+from terllm.keys import KeysError, known_keys, redact, shown
 from terllm.middleware import AnswerStopped, NoModelAvailable
 from terllm.state import ModelStatus
 
@@ -90,7 +92,35 @@ def open_checkpointer(path: Path) -> SqliteSaver:
             "CREATE TABLE IF NOT EXISTS last_thread"
             " (folder TEXT PRIMARY KEY, thread_id TEXT NOT NULL, checkpoint_id TEXT)"
         )
-    return SqliteSaver(connection)
+    return SqliteSaver(connection, serde=_Redacting())
+
+
+class _Redacting(JsonPlusSerializer):
+    """LangGraph's serializer, with `keys.redact` run over every string it stores, so no key reaches the file."""
+
+    def dumps_typed(self, obj: object) -> tuple[str, bytes]:
+        kind, data = super().dumps_typed(obj)
+        return kind, _redacted(data, known_keys()) if kind == "msgpack" else data
+
+
+def _redacted(data: bytes, known: set[str]) -> bytes:
+    """The msgpack `data` with every string redacted; objects are extensions holding msgpack of their own."""
+
+    def walk(value: object) -> object:
+        if isinstance(value, str):
+            return redact(value, known)
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        if isinstance(value, dict):
+            return {walk(key): walk(item) for key, item in value.items()}
+        return value
+
+    unpacked = ormsgpack.unpackb(
+        data,
+        ext_hook=lambda code, inner: ormsgpack.Ext(code, _redacted(inner, known)),
+        option=ormsgpack.OPT_NON_STR_KEYS,
+    )
+    return ormsgpack.packb(walk(unpacked), option=ormsgpack.OPT_NON_STR_KEYS)
 
 
 class Session:
