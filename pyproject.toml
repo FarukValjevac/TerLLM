@@ -48,11 +48,12 @@ line-length = 120
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.pyright]
-include = ["src"]
+include = ["src", "evals/run.py"]
 typeCheckingMode = "standard"
 pythonPlatform = "Linux"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = ["--strict-markers", "-m", "not live"]
 markers = ["live: calls the real providers with your keys; run with `uv run pytest -m live` before a release"]

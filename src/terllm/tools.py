@@ -19,7 +19,7 @@ Every problem comes back to the agent as the tool's answer, so the run goes on.
 `change_tools` gives `edit_file` and `shell`, which change things; the agent gets them only where the user approves
 each call. `edit_file` replaces one exact piece of text, found exactly once, or creates a new file; it follows the
 same path and secret rules as `read_file` and writes atomically. `shell` runs one command with `/bin/sh` in the
-working folder, with stdin closed, without the provider key variables (`keys.ENV_VARS`) and stopped after
+working folder, with stdin closed, without the provider key variables (`keys.without_keys`) and stopped after
 `SHELL_TIMEOUT` seconds; its output is redacted and keeps the last `MAX_LINES` lines, cut like `read_file`'s. The
 working folder is only where a command starts, not a sandbox: it runs with the user's rights and can reach anything
 they can, which is why every command needs a yes. A command that times out or is interrupted is killed with every
@@ -39,7 +39,7 @@ from langchain.agents.middleware import FilesystemFileSearchMiddleware
 from langchain_core.tools import BaseTool, StructuredTool, tool
 
 from terllm.files import write_atomic
-from terllm.keys import ENV_VARS, redact
+from terllm.keys import redact, without_keys
 
 SKIPPED = frozenset(
     {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox"}
@@ -230,12 +230,11 @@ def _shell(root: Path) -> BaseTool:
         Args:
             command: The command, such as `uv run pytest -q`.
         """
-        environment = {name: value for name, value in os.environ.items() if name not in ENV_VARS.values()}
         with subprocess.Popen(
             command,
             shell=True,
             cwd=root,
-            env=environment,
+            env=without_keys(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
