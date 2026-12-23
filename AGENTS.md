@@ -9,8 +9,9 @@ built by a remote team to learn harness engineering. Read README.md for the why.
 Early. The project skeleton, CI, harness, failover, `terllm ask`, `terllm status`, `terllm models`, `terllm key` and
 the session (`terllm`) with its slash commands (`/model` picks or pins a model) work; the agent reads and searches the
 folder it was started in, within call limits, and in the session edits files and runs commands after a yes for
-each. The v1 goal, the decisions and the module map are in docs/PLAN.md; the stories and their acceptance criteria
-are GitHub issues labelled `User Story`, split into sub-issues labelled `Issue`.
+each. `terllm serve` answers OpenAI-style chat completions on 127.0.0.1 with the same failover. The v1 goal, the
+decisions and the module map are in docs/PLAN.md; the stories and their acceptance criteria are GitHub issues labelled
+`User Story`, split into sub-issues labelled `Issue`.
 
 ## Commands
 

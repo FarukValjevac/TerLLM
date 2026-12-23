@@ -40,7 +40,8 @@ that into `CallLimitReached`, whose message says which limit was reached. A run 
 the session goes back to the turn before, as for any turn that did not finish.
 
 `build_agent` is the one way to build it: `ask` builds one per question, the session one per session (and again when
-its models change), with a checkpointer that keeps the conversation.
+its models change), with a checkpointer that keeps the conversation, and `terllm serve` one per request without a
+`root`: no tools and no instructions of its own, the conversation and its system messages are the client's.
 """
 
 from collections.abc import Callable, Sequence
@@ -58,7 +59,7 @@ from langchain.agents.middleware.human_in_the_loop import ActionRequest
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -131,7 +132,7 @@ def build_agent(
     catalog: Catalog,
     clock: Callable[[], datetime],
     notify: Callable[[str], None],
-    root: Path,
+    root: Path | None,
     checkpointer: BaseCheckpointSaver | None = None,
     refused: dict[str, str] | None = None,
     answered: Callable[[ModelId], None] | None = None,
@@ -144,9 +145,9 @@ def build_agent(
     `FreeTierFailover`, so the providers that refused their key stay skipped, and so is `answered`, which receives the
     model of each model call that succeeded. With `can_change`, it can also edit files and run commands, each after an
     approval, which needs the `checkpointer`, and keeps a to-do list. Raises `KeysError` when no provider in `models`
-    has a key.
+    has a key. Without `root`, it has no tools and no system prompt, and cannot take `can_change`.
     """
-    tools = folder_tools(root)
+    tools = folder_tools(root) if root is not None else []
     approval, planning = [], []
     first_model = _first_with_key(models, chat_model)
     failover = FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered)
@@ -154,6 +155,8 @@ def build_agent(
     middleware_tools = []
     system_prompt = CHANGING_PROMPT if can_change else SYSTEM_PROMPT
     if can_change:
+        if root is None:
+            raise ValueError("An agent that changes files needs the folder it works in.")
         changes = change_tools(root)
         tools += changes
         approval = [
@@ -193,7 +196,7 @@ def build_agent(
     return create_agent(
         model=first_model,
         tools=tools,
-        system_prompt=system_prompt,
+        system_prompt=system_prompt if root is not None else None,
         middleware=middleware,
         checkpointer=checkpointer,
     )
@@ -201,12 +204,12 @@ def build_agent(
 
 def answer(
     agent: CompiledStateGraph,
-    prompt: str,
+    prompt: str | Sequence[BaseMessage],
     config: RunnableConfig | None = None,
     approve: Callable[[list[ActionRequest]], list[bool]] | None = None,
     write: Callable[[str], None] | None = None,
 ) -> str:
-    """Run `agent` on one prompt and return the text of its answer.
+    """Run `agent` on one prompt, or on a whole conversation given as messages, and return the text of its answer.
 
     With `write`, the run streams (LangGraph's `messages` stream mode): `write` gets the text of the agent's own model
     calls as it arrives, the text of a turn that goes on to call tools too; not the summaries of older turns, which
@@ -215,7 +218,7 @@ def answer(
     `NoModelAvailable` when no model can answer, `AnswerStopped` when a model fails after its text was written and
     `CallLimitReached` when the agent stops at a call limit.
     """
-    request: dict | Command = {"messages": [HumanMessage(prompt)]}
+    request: dict | Command = {"messages": [HumanMessage(prompt)] if isinstance(prompt, str) else list(prompt)}
     run: RunnableConfig | None = config
     modes: list[StreamMode] = ["values", "messages"] if write else ["values"]
     messages, interrupts = [], ()

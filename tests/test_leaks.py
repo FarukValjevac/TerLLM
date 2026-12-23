@@ -1,6 +1,7 @@
 """No command may write a key to stdout, stderr, an exception or a file it writes.
 
-Covered today: every command: the session (`terllm` alone), `key set`, `key remove`, `ask`, `status` and `models`. A
+Covered today: every command: the session (`terllm` alone), `key set`, `key remove`, `ask`, `status`, `models` and
+`serve`, whose responses are scanned too. A
 new command joins with one row in INVOCATIONS: a command missing from it fails
 `test_every_command_is_in_the_leak_table`. The config, state and cache folders all point at one temporary folder, and
 every file in it is scanned. The session runs as on a terminal, its row's stdin typed into its prompt. Every HTTP
@@ -9,8 +10,10 @@ sent, anything else with a 404.
 """
 
 import sys
+import threading
 import traceback
 from datetime import UTC, datetime, timedelta
+from http.server import ThreadingHTTPServer
 
 import httpx2
 import platformdirs
@@ -40,6 +43,7 @@ INVOCATIONS = {
     ("ask",): [(["ask", "Where is main?"], None), (["ask"], "Where is main?\n")],
     ("status",): [(["status"], None), (["status", "--json"], None)],
     ("models",): [(["models"], None), (["models", "--json"], None)],
+    ("serve",): [(["serve", "--port", "0"], None)],
 }
 
 
@@ -75,6 +79,24 @@ def echo_server(monkeypatch):
     monkeypatch.setattr(cli, "http_client", lambda: httpx2.Client(transport=httpx2.MockTransport(_echo_the_key)))
 
 
+@pytest.fixture
+def served(monkeypatch, loopback):
+    """Instead of serving until Ctrl-C, `terllm serve` answers a chat completion and a model list, then stops; the
+    responses are kept."""
+    responses = []
+    serve_forever = ThreadingHTTPServer.serve_forever
+
+    def serve_twice(server, poll_interval=0.5):
+        threading.Thread(target=serve_forever, args=(server, 0.01), daemon=True).start()
+        with httpx2.Client(base_url=f"http://127.0.0.1:{server.server_port}/v1") as client:
+            responses.append(client.post("/chat/completions", json={"messages": [{"role": "user", "content": "Hi"}]}))
+            responses.append(client.get("/models"))
+        server.shutdown()
+
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", serve_twice)
+    return responses
+
+
 def _files(folder):
     return "".join(path.read_text(errors="replace") for path in folder.rglob("*") if path.is_file())
 
@@ -84,7 +106,8 @@ def _files(folder):
     [invocation for invocations in INVOCATIONS.values() for invocation in invocations]
     + [([*path, "--help"], None) for path in INVOCATIONS],
 )
-def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_dir, echo_server):
+def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_dir, echo_server, request):
+    served = request.getfixturevalue("served") if args[:1] == ["serve"] else []
     memory_keyring.set_password("terllm", "gemini", KEYCHAIN_KEY)
     monkeypatch.setenv("OPENROUTER_API_KEY", ENV_KEY)
     if args:
@@ -101,6 +124,9 @@ def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_
         assert result.exit_code == 3, "the ask row must reach the refused-key path, where the key is echoed"
     if args[:1] == ["models"] and "--help" not in args:
         assert result.stderr.count("HTTP 401") == 2, "the models row must reach the refused-key path"
+    if args[:1] == ["serve"] and "--help" not in args:
+        assert [response.status_code for response in served] == [503, 200], "the serve row must reach the refused key"
+    responses = "".join(response.text for response in served)
     exception = "".join(traceback.format_exception(result.exception)) if result.exception else ""
     files = _files(user_dir)
     for key in FAKE_KEYS:
@@ -108,6 +134,7 @@ def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_
         assert key not in result.stderr
         assert key not in exception
         assert key not in files
+        assert key not in responses
 
 
 def test_the_state_file_never_holds_a_key(user_dir):

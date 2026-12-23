@@ -1,6 +1,6 @@
 import sys
 import traceback
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import UTC, datetime
 from functools import partial
 from importlib.metadata import version
@@ -11,7 +11,7 @@ import typer
 from prompt_toolkit import PromptSession
 from prompt_toolkit.output import create_output
 
-from terllm import agent, keys, report
+from terllm import agent, keys, report, serve
 from terllm.catalog import load_catalog
 from terllm.config import ConfigError, load_config
 from terllm.middleware import NoModelAvailable
@@ -203,3 +203,32 @@ def status(
         _error(error)
         raise typer.Exit(1) from None
     typer.echo(report.status_json(statuses) if as_json else report.status_table(statuses))
+
+
+@app.command("serve")
+def serve_command(
+    port: Annotated[int, typer.Option(help="The port on 127.0.0.1; 0 picks a free one.")] = 8765,
+) -> None:
+    """Serve an OpenAI-compatible API on 127.0.0.1 only: POST /v1/chat/completions answers through your model order
+    with failover, GET /v1/models lists it. No streaming and no client tools yet. Notices go to stderr; Ctrl-C stops.
+
+    Exit codes: 0 stopped, 1 an invalid config or the port is taken.
+    """
+    try:
+        models = load_config().models()
+    except ConfigError as error:
+        _error(error)
+        raise typer.Exit(1) from None
+    with http_client() as client:
+        catalog = load_catalog(client, _clock())
+        try:
+            server = serve.make_server(
+                port, models, lambda model: chat_model(model, client), State(), catalog, _clock, _notify
+            )
+        except OSError as error:
+            _error(error)
+            raise typer.Exit(1) from None
+        with server:
+            _notify(f"Serving on http://{serve.HOST}:{server.server_port}/v1; Ctrl-C stops.")
+            with suppress(KeyboardInterrupt):
+                server.serve_forever()

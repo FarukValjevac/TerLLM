@@ -21,6 +21,10 @@ from pydantic import Field
 os.environ["TZ"] = "UTC"
 time.tzset()
 
+_connect = socket.socket.connect
+_create_connection = socket.create_connection
+_getaddrinfo = socket.getaddrinfo
+
 
 def _no_network(*args, **kwargs):
     raise RuntimeError("tests must not use the network")
@@ -40,6 +44,28 @@ def block_network(request, monkeypatch):
 def data_folder(monkeypatch, tmp_path):
     """Every test, a live one too, keeps TerLLM's data, the session's conversations, under `tmp_path`."""
     monkeypatch.setattr(platformdirs, "user_data_path", lambda *args, **kwargs: tmp_path / "data")
+
+
+def _local(host, call):
+    if host != "127.0.0.1":
+        raise RuntimeError("tests must not use the network")
+    return call()
+
+
+@pytest.fixture
+def loopback(monkeypatch):
+    """Let the test reach 127.0.0.1, where `terllm serve` listens; every other address stays blocked."""
+    monkeypatch.setattr(
+        socket.socket, "connect", lambda self, address: _local(address[0], lambda: _connect(self, address))
+    )
+    monkeypatch.setattr(
+        socket,
+        "create_connection",
+        lambda address, *args, **kwargs: _local(address[0], lambda: _create_connection(address, *args, **kwargs)),
+    )
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda host, *args, **kwargs: _local(host, lambda: _getaddrinfo(host, *args, **kwargs))
+    )
 
 
 class Cut(NamedTuple):
