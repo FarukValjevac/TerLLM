@@ -82,7 +82,7 @@ def make_server(
                 return self._error(415, "The body must be `application/json`.", "invalid_request_error")
             try:
                 length = self.headers.get("content-length") or "0"
-                if not length.isdigit():
+                if not (length.isascii() and length.isdecimal()):
                     raise _BadRequest("`content-length` must be a number of bytes.")
                 body = json.loads(self.rfile.read(int(length)))
                 if not isinstance(body, dict):
