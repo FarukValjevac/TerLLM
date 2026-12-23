@@ -38,6 +38,8 @@ uv run terllm --version
   `CHANGELOG.md` by hand, and never merge the release pull request or publish a release.
 - `.github/dependabot.yml`: one grouped pull request a month for Python packages and one for GitHub Actions. Add
   dependencies with `uv add`.
+- `evals/`: coding tasks and `run.py`, which scores real models on them by hand (see CONTRIBUTING.md); never in
+  tests or CI.
 - `docs/LEARNINGS.md`: what went wrong and the rule that now prevents it.
 
 ## Code standards
