@@ -44,6 +44,8 @@ Every change follows the same path, and every step is public:
 6. **A lesson, when one is due.** When something goes wrong that a rule would have prevented, the rule goes into
    `AGENTS.md` and a few lines into `docs/LEARNINGS.md`.
 
+TerLLM was built this way without the AI Factory up to 0.5.0; since then it has also been worked on with it.
+
 The files that make this work are short enough to copy into your own projects:
 
 | File | What it does |
