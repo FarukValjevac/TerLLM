@@ -108,15 +108,19 @@ def _approve(requests: list[ActionRequest]) -> list[bool]:
 def _check(check: str, root: Path) -> bool:
     """Whether `check` passes as `test_check.py` in the task's copy `root`, without the keys in the environment.
 
-    The check replaces any `test_check.py` the agent wrote. `-P`, `--noconftest` and an empty ini beside the copy,
+    The check replaces any `test_check.py` the agent wrote. `-B` keeps a stale `.pyc` from an earlier check from
+    standing in for the solved code. `-P`, `--noconftest` and an empty ini beside the copy,
     where the agent cannot write, keep the copy's own files (a `pytest.py`, a `conftest.py`, a `pytest.ini`) from
     changing how pytest runs. The ini's folder is pytest's root folder, so it must hold the copy: from an unrelated
     folder, pytest walks the whole system temp folder.
     """
-    (root / "test_check.py").write_text(check)
+    target = root / "test_check.py"
+    if target.is_dir():  # the agent made a folder of that name: the check cannot run, so the task fails
+        return False
+    target.write_text(check)
     ini = root.parent / "pytest.ini"
     ini.write_text("")
-    command = [sys.executable, "-P", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--noconftest", "-c", ini]
+    command = [sys.executable, "-B", "-P", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--noconftest", "-c", ini]
     try:
         finished = subprocess.run(
             [*command, root / "test_check.py"],

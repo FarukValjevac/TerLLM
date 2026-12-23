@@ -174,3 +174,9 @@ def test_every_task_s_check_fails_on_its_project_and_passes_with_its_solution(tm
     assert not run._check(check, root)
     shutil.copytree(folder / "solution", root, dirs_exist_ok=True)
     assert run._check(check, root)
+
+
+def test_a_check_file_turned_into_a_folder_fails_the_task(tmp_path):
+    (tmp_path / "project" / "test_check.py").mkdir(parents=True)
+
+    assert not run._check("def test_ok():\n    pass\n", tmp_path / "project")
