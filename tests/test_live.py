@@ -22,13 +22,20 @@ QUESTION = "What number does answer.py assign to ANSWER? Reply with the number o
 CTRL_D = "\x04"
 
 
+class HiddenKey(str):
+    """A key whose `repr` hides it, as pytest prints a failing test's arguments."""
+
+    def __repr__(self) -> str:
+        return "'[REDACTED]'"
+
+
 @pytest.fixture
 def keys():
     """Both providers' keys, read the usual way; a missing one fails the run naming the provider, never the key."""
     found, missing = {}, []
     for provider in ENV_VARS:
         try:
-            found[provider] = read_key(provider)
+            found[provider] = HiddenKey(read_key(provider))
         except KeysError as error:
             missing.append(str(error))
     if missing:
@@ -61,7 +68,9 @@ def assert_no_key(keys, tmp_path, result):
     written = [path.read_text(errors="replace") for path in tmp_path.rglob("*") if path.is_file()]
     texts = [result.output, repr(result.exception), *written]
     leaked = [provider for provider, key in keys.items() if any(key in text for text in texts)]
-    assert leaked == []
+    if leaked:
+        # No traceback: it would print this function's arguments, and `result` holds the leaked text.
+        pytest.fail(f"A key leaked for {', '.join(leaked)}.", pytrace=False)
 
 
 def failed(result):

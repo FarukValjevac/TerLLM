@@ -82,3 +82,27 @@ def test_shown_redacts_and_escapes_everything_that_is_not_printable_but_tabs(mon
     monkeypatch.setenv("GEMINI_API_KEY", KEY)
     text = f"a\x1b[2K\r\n‮\x00\tb {KEY} é"
     assert keys.shown(text) == "a\\x1b[2K\\r\\n\\u202e\\x00\tb [REDACTED] é"
+
+
+def test_a_stored_key_is_stripped(memory_keyring):
+    keys.store_key("gemini", f"  {KEY}\n")
+
+    assert memory_keyring.get_password(keys.SERVICE, "gemini") == KEY
+
+
+@pytest.mark.parametrize("pasted", [f"\x1b{KEY}", f"{KEY} {KEY}", f"{KEY}\x1b[201~", ""])
+def test_a_broken_paste_is_refused_without_showing_it(memory_keyring, pasted):
+    with pytest.raises(keys.KeysError) as error:
+        keys.store_key("gemini", pasted)
+
+    assert memory_keyring.get_password(keys.SERVICE, "gemini") is None
+    assert KEY not in str(error.value)
+
+
+def test_a_live_test_key_hides_its_value():
+    from test_live import HiddenKey
+
+    key = HiddenKey(KEY)
+
+    assert KEY not in repr(key) and KEY not in repr({"gemini": key})
+    assert key == KEY and KEY[:6] in key
