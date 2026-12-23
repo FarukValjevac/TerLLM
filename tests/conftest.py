@@ -37,10 +37,9 @@ def block_network(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def data_folder(request, monkeypatch, tmp_path):
-    """Every test but a live one keeps TerLLM's data, the session's conversations, under `tmp_path`."""
-    if not request.node.get_closest_marker("live"):
-        monkeypatch.setattr(platformdirs, "user_data_path", lambda *args, **kwargs: tmp_path / "data")
+def data_folder(monkeypatch, tmp_path):
+    """Every test, a live one too, keeps TerLLM's data, the session's conversations, under `tmp_path`."""
+    monkeypatch.setattr(platformdirs, "user_data_path", lambda *args, **kwargs: tmp_path / "data")
 
 
 class Cut(NamedTuple):

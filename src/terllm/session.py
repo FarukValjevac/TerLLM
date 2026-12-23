@@ -83,7 +83,6 @@ def open_checkpointer(path: Path) -> SqliteSaver:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
     os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
-    os.chmod(path, 0o600)
     # The agent may checkpoint from a worker thread; `SqliteSaver` serialises its use of the connection with a lock.
     connection = sqlite3.connect(path, check_same_thread=False)
     with connection:

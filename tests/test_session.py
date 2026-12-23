@@ -1,5 +1,6 @@
 import io
 import json
+import sqlite3
 import stat
 import weakref
 from datetime import UTC, datetime, timedelta
@@ -481,11 +482,20 @@ def test_starting_again_after_a_cancelled_turn_leaves_it_out(tmp_path, answered_
     assert conversation(chat.models[GEMINI].calls[-1]) == [*earlier, ("HumanMessage", "How are you?")]
 
 
-def test_the_database_is_readable_by_the_user_only(tmp_path):
+def test_the_database_is_readable_by_the_user_only_from_its_creation(tmp_path, monkeypatch):
     path = tmp_path / "data" / "sessions.sqlite"
+    modes = []
+    connect = sqlite3.connect
+
+    def connect_noting_the_mode(*args, **kwargs):
+        modes.append(path.stat().st_mode)
+        return connect(*args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", connect_noting_the_mode)
 
     open_checkpointer(path).conn.close()
 
+    assert [stat.S_IMODE(mode) for mode in modes] == [0o600]
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
 

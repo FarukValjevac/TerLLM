@@ -114,6 +114,8 @@ jobs:
           formula="$(brew --repository FarukValjevac/tap)/Formula/terllm.rb"
           # Rust builds pydantic-core, jiter, tiktoken and others from their sdists. keyring needs secretstorage
           # on Linux, so cryptography and cffi are resources too: they need openssl, pkgconf and libffi.
+          # sqlite-vec has no sdist, so it cannot be a resource; only langgraph's SQLite store uses it, not the
+          # checkpointer TerLLM uses, and resources install without their dependencies.
           cat > "$formula" <<RUBY
           class Terllm < Formula
             include Language::Python::Virtualenv
@@ -130,6 +132,8 @@ jobs:
             depends_on "python@3.13"
 
             uses_from_macos "libffi"
+
+            pypi_packages exclude_packages: %w[sqlite-vec]
 
             def install
               virtualenv_install_with_resources
