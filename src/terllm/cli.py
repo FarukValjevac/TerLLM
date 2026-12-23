@@ -1,5 +1,6 @@
 import sys
 import traceback
+from contextlib import closing
 from datetime import UTC, datetime
 from functools import partial
 from importlib.metadata import version
@@ -15,7 +16,7 @@ from terllm.catalog import load_catalog
 from terllm.config import ConfigError, load_config
 from terllm.middleware import NoModelAvailable
 from terllm.models import chat_model, http_client
-from terllm.session import Session
+from terllm.session import Session, database_path, open_checkpointer
 from terllm.state import State
 
 app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
@@ -66,7 +67,8 @@ def main(
         raise typer.Exit(1) from None
     state = State()
     root = Path.cwd()
-    with http_client() as client:
+    checkpointer = open_checkpointer(database_path())
+    with closing(checkpointer.conn), http_client() as client:
         catalog = load_catalog(client, _clock())
         build = partial(
             agent.build_agent,
@@ -83,6 +85,7 @@ def main(
             statuses=lambda models: state.status(models, _clock()),
             providers=lambda notify: report.list_providers(client, catalog, _clock(), notify),
             root=root,
+            checkpointer=checkpointer,
         ).run(PromptSession())
 
 

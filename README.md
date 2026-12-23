@@ -83,7 +83,10 @@ reached: `ask` on stderr with exit code 4, the session as a dimmed notice, after
 had not been asked. Ask something narrower to stay under them.
 
 `terllm` on its own starts a session: type a question, get the answer, and ask a follow-up; the session remembers
-the conversation until you leave it. The toolbar at the bottom shows the model in use: `auto` and the model that
+the conversation, also after you leave: `terllm` started again in the same folder goes on where you left off, each
+folder with its own conversation, and `/clear` starts a new one. The conversations are kept in `sessions.sqlite` in
+TerLLM's data folder (`~/Library/Application Support/terllm` on macOS, `~/.local/share/terllm` on Linux), readable by
+you only. The toolbar at the bottom shows the model in use: `auto` and the model that
 answered last, or the pinned model. Each answer ends with a dimmed line naming its model, such as
 `— gemini/gemini-4-hydrogen`. Tool lines and notices about models switching show dimmed on lines of their own. Ctrl-C
 cancels the answer being written and returns to the prompt, as if the question had not been asked; Ctrl-D or `/exit`
@@ -171,7 +174,7 @@ How failover works:
 ## Stack
 
 Python 3.13 with [uv](https://docs.astral.sh/uv/). LangChain's `create_agent` and middleware, with `ChatOpenAI` for both
-providers (they speak the OpenAI API); LangGraph for the session's memory and approvals. `typer`,
+providers (they speak the OpenAI API); LangGraph for the session's memory (in SQLite) and approvals. `typer`,
 `prompt_toolkit`, `keyring` and `filelock` for the command line, keys and state. `httpx2` for HTTP. `pytest` with fake
 chat models and `httpx2.MockTransport`, so no test calls a model or the network. `ruff` for lint and format.
 

@@ -66,7 +66,8 @@ uv run terllm --version
   line at a time, a streamed session answer in whole words (cut at a space or tab) so a key is never split; the one
   exception is the redacted traceback `cli.run` prints on a crash.
 - Files TerLLM keeps (the state file, the catalogue cache) and the files the agent edits are written with
-  `files.write_atomic`; the state file only under its lock.
+  `files.write_atomic`; the state file only under its lock. The session's conversations are the exception: SQLite
+  writes them, in the file `session.open_checkpointer` creates 0600 (tests keep it under `tmp_path`).
 - Tools that change something (`tools.change_tools`) are only given behind `HumanInTheLoopMiddleware`
   (`build_agent(..., can_change=True)` with a checkpointer), and only those agents keep a to-do list
   (`TodoListMiddleware`); `ask` cannot ask, so it only reads.
