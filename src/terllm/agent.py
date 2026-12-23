@@ -10,13 +10,16 @@ with an `approve` callback, which the session gives. Such an agent also keeps it
 ask, the agent only reads and keeps no list.
 
 With a folder, the agent also gets `task`, which answers one description with a subagent: an agent of its own from
-`build_agent`, on the same models, state and call limits, with the folder tools only and no `task`, so it only reads
-and cannot start subagents. It starts with a fresh context, and only its answer comes back as the tool's result; a
-call limit or no model left comes back as that message instead, so the main run goes on. It keeps no checkpoints.
-Its failover notices and tool lines go to the same `notify`, each notice sent once for both agents, and its text is
-not streamed. A run calls `task` at most `TASK_CALL_LIMIT` times (`ToolCallLimitMiddleware` for `task`, which
-answers further calls with an error and lets the run go on), so one question costs at most `MODEL_CALL_LIMIT` model
-calls of its own and as many again per subagent.
+`build_agent`, on the same models, state and call limits, with the folder tools and no `task`, so it cannot start
+subagents. It starts with a fresh context, and only its answer comes back as the tool's result; a call limit or no
+model left comes back as that message instead, so the main run goes on. A subagent of an agent built with
+`can_change` can change things too, behind its own `HumanInTheLoopMiddleware`: it keeps its run in the main agent's
+checkpointer, under the tool call's namespace, so its interrupt stops the main run as a LangGraph subgraph's does and
+the main run's resume goes on in it; each change it asks for is described as `task` and its description. Any other
+subagent only reads and keeps no checkpoints. A subagent's failover notices and tool lines go to the same `notify`,
+each notice sent once for both agents, and its text is not streamed. A run calls `task` at most `TASK_CALL_LIMIT`
+times (`ToolCallLimitMiddleware` for `task`, which answers further calls with an error and lets the run go on), so
+one question costs at most `MODEL_CALL_LIMIT` model calls of its own and as many again per subagent.
 
 `create_agent` needs a model of its own, but the failover replaces it on every call; the first model whose provider
 has a key serves, and finding none means no key is set at all.
@@ -56,6 +59,7 @@ its models change), with a checkpointer that keeps the conversation, and `terllm
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
@@ -64,16 +68,18 @@ from langchain.agents.middleware import (
     TodoListMiddleware,
     ToolCallLimitMiddleware,
 )
-from langchain.agents.middleware.human_in_the_loop import ActionRequest
+from langchain.agents.middleware.human_in_the_loop import ActionRequest, InterruptOnConfig
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
+from langchain.agents.middleware.types import AgentState
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolCall
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.runtime import Runtime
 from langgraph.types import Command, StreamMode
 
 from terllm.catalog import Catalog
@@ -108,27 +114,41 @@ Rules:
 - Prefer a short, direct answer; quote code only when it helps.
 - Write plain text or Markdown that reads well in a terminal.{delegate}"""
 
-_DELEGATE = (
-    "\n- Hand a part of the work that needs a lot of reading, such as surveying a module, to `task`: it reads in a "
-    "fresh context and gives back only its answer, which keeps yours small."
-)
 
-SYSTEM_PROMPT = _PROMPT.format(
-    tools="read and search the files in it",
-    goal="answer the user's question about the code in this folder",
-    changes="You can read and search, but not change files or run commands.",
-    delegate=_DELEGATE,
-)
-SUBAGENT_PROMPT = SYSTEM_PROMPT.removesuffix(_DELEGATE)
-CHANGING_PROMPT = _PROMPT.format(
-    tools="read, search and edit the files in it and run shell commands there",
-    goal="do what the user asks with the code in this folder, or answer their question about it,",
-    changes=(
-        "Change only what the task needs, and read a file before you edit it. The user approves every edit and "
-        "command before it runs; when they refuse one, do not repeat it: try another way or ask what they want."
-    ),
-    delegate=_DELEGATE,
-)
+def _helper(can_change: bool) -> str:
+    """What a subagent does, as the prompt and `task` tell the agent that starts it."""
+    if can_change:
+        return "reads and searches the folder, edits files and runs commands there after the user approves each change"
+    return "reads and searches the folder"
+
+
+def _prompt(can_change: bool, delegate: bool) -> str:
+    """The instructions of an agent that changes files or only reads, and that can start subagents or is one."""
+    delegation = (
+        "\n- Hand a part of the work that needs a lot of reading or many steps, such as surveying a module, to "
+        f"`task`: it works in a fresh context, {_helper(can_change)}, and gives back only its answer, which keeps "
+        "yours small."
+    )
+    if not can_change:
+        return _PROMPT.format(
+            tools="read and search the files in it",
+            goal="answer the user's question about the code in this folder",
+            changes="You can read and search, but not change files or run commands.",
+            delegate=delegation if delegate else "",
+        )
+    return _PROMPT.format(
+        tools="read, search and edit the files in it and run shell commands there",
+        goal="do what the user asks with the code in this folder, or answer their question about it,",
+        changes=(
+            "Change only what the task needs, and read a file before you edit it. The user approves every edit and "
+            "command before it runs; when they refuse one, do not repeat it: try another way or ask what they want."
+        ),
+        delegate=delegation if delegate else "",
+    )
+
+
+SYSTEM_PROMPT = _prompt(can_change=False, delegate=True)
+CHANGING_PROMPT = _prompt(can_change=True, delegate=True)
 
 TODO_PROMPT = """## To-do list
 
@@ -174,8 +194,8 @@ def build_agent(
     model of each model call that succeeded. With `can_change`, it can also edit files and run commands, each after an
     approval, which needs the `checkpointer`, and keeps a to-do list. Raises `KeysError` when no provider in `models`
     has a key. Without `root`, it has no tools and no system prompt, and cannot take `can_change`. With `root` and
-    `delegate`, it also gets `task`, whose subagents are built here with neither and share `refused` and the notices
-    already sent (`noticed`); without `delegate`, it cannot take `can_change` either.
+    `delegate`, it also gets `task`, whose subagents are built here without `delegate`, with the same `can_change`,
+    and share `refused` and the notices already sent (`noticed`).
     """
     refused = {} if refused is None else refused
     noticed = set() if noticed is None else noticed
@@ -193,9 +213,11 @@ def build_agent(
                     notify,
                     root,
                     refused=refused,
+                    can_change=can_change,
                     delegate=False,
                     noticed=noticed,
-                )
+                ),
+                can_change,
             )
         )
         delegation = [ToolCallLimitMiddleware(tool_name="task", run_limit=TASK_CALL_LIMIT, exit_behavior="continue")]
@@ -204,14 +226,21 @@ def build_agent(
     failover = FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered, noticed)
     summarization = []
     middleware_tools = []
-    system_prompt = CHANGING_PROMPT if can_change else SYSTEM_PROMPT if delegate else SUBAGENT_PROMPT
+    system_prompt = _prompt(can_change, delegate)
     if can_change:
-        if root is None or not delegate:
-            raise ValueError("An agent that changes files needs the folder it works in and `task`.")
+        if root is None:
+            raise ValueError("An agent that changes files needs the folder it works in.")
         changes = change_tools(root)
         tools += changes
         approval = [
-            HumanInTheLoopMiddleware({tool.name: {"allowed_decisions": ["approve", "reject"]} for tool in changes})
+            HumanInTheLoopMiddleware(
+                {
+                    tool.name: InterruptOnConfig(
+                        allowed_decisions=["approve", "reject"], description="" if delegate else _subagent_task
+                    )
+                    for tool in changes
+                }
+            )
         ]
         todo = TodoListMiddleware(system_prompt=TODO_PROMPT, tool_description=TODO_TOOL_DESCRIPTION)
         middleware_tools = todo.tools
@@ -250,8 +279,9 @@ def build_agent(
         tools=tools,
         system_prompt=system_prompt if root is not None else None,
         middleware=middleware,
-        # A subagent keeps nothing: `None` would make it write its run into the main agent's checkpointer.
-        checkpointer=checkpointer if delegate else False,
+        # A read-only subagent keeps nothing. One that changes files keeps its run in the main agent's checkpointer
+        # (`None`), so that it can stop for an approval and go on.
+        checkpointer=checkpointer if delegate or can_change else False,
     )
 
 
@@ -267,29 +297,39 @@ def answer(
     With `write`, the run streams (LangGraph's `messages` stream mode): `write` gets the text of the agent's own model
     calls as it arrives, the text of a turn that goes on to call tools too; not the summaries of older turns, which
     run in another node. An agent built with `can_change` stops before every change: `approve` gets the calls of that
-    model turn, in order, and returns a yes or no for each, and the run goes on until it answers. Raises
-    `NoModelAvailable` when no model can answer, `AnswerStopped` when a model fails after its text was written and
-    `CallLimitReached` when the agent stops at a call limit.
+    model turn, in order, and returns a yes or no for each, once per subagent that stops too, and the run goes on
+    until it answers. Raises `NoModelAvailable` when no model can answer, `AnswerStopped` when a model fails after its
+    text was written and `CallLimitReached` when the agent stops at a call limit.
     """
     request: dict | Command = {"messages": [HumanMessage(prompt)] if isinstance(prompt, str) else list(prompt)}
     run: RunnableConfig | None = config
     modes: list[StreamMode] = ["values", "messages"] if write else ["values"]
-    messages, interrupts = [], ()
+    messages = []
     try:
         while True:
+            # Subagents that stop in parallel come one per part.
+            stops = {}
             for part in agent.stream(request, run, stream_mode=modes, version="v2"):
                 if part["type"] == "values":
-                    messages, interrupts = part["data"]["messages"], part["interrupts"]
+                    messages = part["data"]["messages"]
+                    stops.update((stop.id, stop) for stop in part["interrupts"])
                 elif write and part["type"] == "messages":
                     chunk, metadata = part["data"]
                     if metadata.get("langgraph_node") == "model" and isinstance(chunk, AIMessage) and chunk.text:
                         write(chunk.text)
-            if not interrupts:
+            if not stops:
                 break
             assert approve and config  # only an agent with a checkpointer stops, and its caller gave both
-            [stop] = interrupts
-            decisions = [{"type": "approve" if yes else "reject"} for yes in approve(stop.value["action_requests"])]
-            request = Command(resume={"decisions": decisions})
+            request = Command(
+                resume={
+                    stop.id: {
+                        "decisions": [
+                            {"type": "approve" if yes else "reject"} for yes in approve(stop.value["action_requests"])
+                        ]
+                    }
+                    for stop in stops.values()
+                }
+            )
             # The run stopped on the thread's newest checkpoint, not on the one `config` may name.
             run = {**config, "configurable": {"thread_id": config.get("configurable", {})["thread_id"]}}
     except ModelCallLimitExceededError as error:
@@ -323,19 +363,28 @@ def ask(
     return answer(build_agent(models, chat_model, state, catalog, clock, notify, root), prompt)
 
 
-def _task(subagent: Callable[[], CompiledStateGraph]) -> BaseTool:
-    """`task`, which answers one description with a fresh read-only agent from `subagent`."""
+def _task(subagent: Callable[[], CompiledStateGraph], can_change: bool) -> BaseTool:
+    """`task`, which answers one description with a fresh agent from `subagent`, one that changes files with
+    `can_change` and one that only reads otherwise."""
 
-    @tool
+    @tool(
+        description=(
+            f"Hand one part of the work to a helper in a fresh context: it {_helper(can_change)}, then returns only "
+            "its answer. Describe the part fully: the helper sees nothing of this conversation."
+        )
+    )
     def task(description: str) -> str:
-        """Hand one part of the work to a helper that reads and searches the folder in a fresh context and returns
-        only its answer. Describe the part fully: the helper sees nothing of this conversation."""
         try:
             return answer(subagent(), description)
         except (CallLimitReached, NoModelAvailable) as error:
             return str(error)
 
     return task
+
+
+def _subagent_task(tool_call: ToolCall, state: AgentState[Any], runtime: Runtime[Any]) -> str:
+    """`task` and its description, a subagent's first message, which heads each change it asks for."""
+    return " ".join(f"task {state['messages'][0].text}".split())
 
 
 def _first_with_key(models: Sequence[ModelId], chat_model: Callable[[ModelId], BaseChatModel]) -> BaseChatModel:

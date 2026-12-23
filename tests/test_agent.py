@@ -10,6 +10,7 @@ from conftest import Cut, FakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
+from pydantic import Field
 
 from terllm import agent
 from terllm.catalog import Catalog
@@ -235,8 +236,8 @@ def changing(tmp_path, model):
     return built, root, notices
 
 
-def sent_system_messages(tmp_path, memory_keyring, serve, can_change):
-    """The system messages in the request bodies an agent sends for one question."""
+def sent_bodies(tmp_path, memory_keyring, serve, can_change):
+    """The request bodies an agent sends for one question."""
     memory_keyring.set_password("terllm", "gemini", "gemini-key-not-real")
     reply = {
         "id": "gen-1",
@@ -262,7 +263,23 @@ def sent_system_messages(tmp_path, memory_keyring, serve, can_change):
 
     built.invoke({"messages": [HumanMessage("Hi")]}, THREAD)
 
-    return [[m for m in json.loads(r.content)["messages"] if m["role"] == "system"] for r in server.requests]
+    return [json.loads(request.content) for request in server.requests]
+
+
+def sent_system_messages(tmp_path, memory_keyring, serve, can_change):
+    """The system messages in the request bodies an agent sends for one question."""
+    bodies = sent_bodies(tmp_path, memory_keyring, serve, can_change)
+    return [[message for message in body["messages"] if message["role"] == "system"] for body in bodies]
+
+
+@pytest.mark.parametrize("can_change", [False, True])
+def test_the_agent_is_told_a_subagent_changes_files_only_in_a_session(tmp_path, memory_keyring, serve, can_change):
+    [body] = sent_bodies(tmp_path, memory_keyring, serve, can_change)
+
+    [task] = [tool["function"]["description"] for tool in body["tools"] if tool["function"]["name"] == "task"]
+    changes = "edits files and runs commands there after the user approves each change"
+    assert (changes in task) == can_change
+    assert (changes in body["messages"][0]["content"]) == can_change
 
 
 def test_with_can_change_the_system_message_is_sent_as_one_string(tmp_path, memory_keyring, serve):
@@ -693,7 +710,9 @@ def test_the_agent_hands_a_part_to_a_subagent_and_uses_its_answer(tmp_path):
     assert notices == ["task Survey main.py and say what it does.", "read_file main.py"]
     main, sub, _, last = model.calls
     assert main[0].content == agent.SYSTEM_PROMPT
-    assert [message.content for message in sub] == [agent.SUBAGENT_PROMPT, "Survey  main.py\nand say what it does."]
+    # A subagent's instructions are the agent's without the last rule, the one about `task`.
+    subagent_prompt = agent.SYSTEM_PROMPT.rsplit("\n", 1)[0]
+    assert [message.content for message in sub] == [subagent_prompt, "Survey  main.py\nand say what it does."]
     assert task_result(last) == "It prints hello."
 
 
@@ -741,7 +760,8 @@ def test_a_subagent_without_a_model_returns_why_and_the_main_run_goes_on(tmp_pat
 
 
 @pytest.mark.parametrize("can_change", [False, True])
-def test_a_subagent_only_reads_and_cannot_start_subagents(tmp_path, can_change):
+def test_a_subagent_cannot_start_subagents_and_changes_only_after_an_approval_in_a_session(tmp_path, can_change):
+    """Outside a session, as for `ask`, a subagent has no tools that change files; in one, it asks for each change."""
     replies = [SURVEY, calling(tool_call("task", 1, description="Again."), EDIT, SHELL), "Cannot.", "Done."]
     model = FakeChatModel(messages=iter(replies))
     built, root, _ = changing(tmp_path, model)
@@ -749,12 +769,98 @@ def test_a_subagent_only_reads_and_cannot_start_subagents(tmp_path, can_change):
         built = agent.build_agent(
             [GEMINI], lambda model_id: model, State(tmp_path / "s.json"), Catalog({}), lambda: NOW, [].append, root
         )
+    asked = []
 
-    assert agent.answer(built, "Survey it.", THREAD) == "Done."
+    def refuse(actions):
+        asked.extend((action["name"], action["description"]) for action in actions)
+        return [False] * len(actions)
+
+    assert agent.answer(built, "Survey it.", THREAD, refuse) == "Done."
     results = [message for message in model.calls[2] if isinstance(message, ToolMessage)]
     assert [result.status for result in results] == ["error", "error", "error"]
     assert not CHANGED["edit_file"](root)
     assert not CHANGED["shell"](root)
+    task = "task Survey main.py and say what it does."
+    assert asked == ([("edit_file", task), ("shell", task)] if can_change else [])
+
+
+class ByQuestion(FakeChatModel):
+    """Answers each conversation from the model for its first question, so subagents running in parallel each keep
+    their own script."""
+
+    by_question: dict[str, FakeChatModel] = Field(default_factory=dict)
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        first = next(message.text for message in messages if isinstance(message, HumanMessage))
+        return self.by_question[first]._generate(messages, stop, run_manager, **kwargs)
+
+
+def appending(number: int, line: str) -> AIMessage:
+    return calling(tool_call("shell", number, command=f"echo {line} >> log"))
+
+
+def asking(tmp_path, scripts):
+    """An agent that can change the folder, on a model answering each question from `scripts`, and an `approve` that
+    refuses the changes of `task Part 2.` only and keeps what it was asked in `asked`."""
+    model = ByQuestion(
+        messages=iter([]),
+        by_question={question: FakeChatModel(messages=iter(replies)) for question, replies in scripts.items()},
+    )
+    built, root, _ = changing(tmp_path, model)
+    asked = []
+
+    def approve(actions):
+        asked.append([(action["name"], action["description"]) for action in actions])
+        return [action["description"] != "task Part 2." for action in actions]
+
+    return built, root, model, asked, approve
+
+
+def test_each_change_runs_once_when_a_subagent_stops_twice_beside_a_change_of_the_main_agent(tmp_path):
+    """Every resume runs `task` again; the subagent goes on from where it stopped and the main agent's change, made
+    in the same turn, is not made again."""
+    built, root, model, asked, approve = asking(
+        tmp_path,
+        {
+            "Log it.": [
+                calling(tool_call("task", 1, description="Part 1."), tool_call("shell", command="echo m >> log")),
+                "Done.",
+            ],
+            "Part 1.": [appending(1, "a"), appending(2, "b"), "Logged."],
+        },
+    )
+
+    assert agent.answer(built, "Log it.", THREAD, approve) == "Done."
+    lines = (root / "log").read_text().splitlines()
+    assert sorted(lines) == ["a", "b", "m"]
+    assert lines.index("a") < lines.index("b")
+    assert asked == [[("shell", "")], [("shell", "task Part 1.")], [("shell", "task Part 1.")]]
+    assert task_result(model.by_question["Log it."].calls[-1]) == "Logged."
+
+
+def test_parallel_subagents_each_ask_for_their_change_and_go_on(tmp_path):
+    """A yes for one subagent and a no for the other reach the right ones: the decisions go by interrupt."""
+    first, second = (tool_call("task", n, description=f"Part {n}.") for n in (1, 2))
+    built, root, model, asked, approve = asking(
+        tmp_path,
+        {
+            "Do both.": [calling(first, second), "Done."],
+            "Part 1.": [appending(1, "one"), "One."],
+            "Part 2.": [appending(1, "two"), "Two."],
+        },
+    )
+
+    assert agent.answer(built, "Do both.", THREAD, approve) == "Done."
+    assert sorted(asked) == [[("shell", "task Part 1.")], [("shell", "task Part 2.")]]
+    assert (root / "log").read_text() == "one\n"
+    [(_, status, text)] = [
+        (message.name, message.status, message.text)
+        for message in model.by_question["Part 2."].calls[-1]
+        if isinstance(message, ToolMessage)
+    ]
+    assert status == "error" and text.startswith("User rejected the tool call for `shell`")
+    results = [message for message in model.by_question["Do both."].calls[-1] if isinstance(message, ToolMessage)]
+    assert [result.content for result in results] == ["One.", "Two."]
 
 
 def test_a_streamed_answer_shows_only_the_main_agents_text(tmp_path):
@@ -802,7 +908,7 @@ def test_a_run_calls_task_at_most_its_limit_and_goes_on(tmp_path):
     assert [result.status for result in results].count("error") == 1
 
 
-def test_an_agent_that_changes_files_always_has_task(tmp_path):
+def test_an_agent_that_changes_files_needs_a_folder(tmp_path):
     with pytest.raises(ValueError):
         agent.build_agent(
             [GEMINI],
@@ -811,8 +917,7 @@ def test_an_agent_that_changes_files_always_has_task(tmp_path):
             Catalog({}),
             lambda: NOW,
             [].append,
-            tmp_path,
+            None,
             InMemorySaver(),
             can_change=True,
-            delegate=False,
         )
