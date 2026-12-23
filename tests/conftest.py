@@ -8,6 +8,7 @@ from typing import Any, NamedTuple
 
 import httpx2
 import keyring
+import platformdirs
 import pytest
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
@@ -37,6 +38,12 @@ def block_network(request, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect_ex", _no_network)
     monkeypatch.setattr(socket, "create_connection", _no_network)
     monkeypatch.setattr(socket, "getaddrinfo", _no_network)
+
+
+@pytest.fixture(autouse=True)
+def data_folder(monkeypatch, tmp_path):
+    """Every test, a live one too, keeps TerLLM's data, the session's conversations, under `tmp_path`."""
+    monkeypatch.setattr(platformdirs, "user_data_path", lambda *args, **kwargs: tmp_path / "data")
 
 
 def _local(host, call):

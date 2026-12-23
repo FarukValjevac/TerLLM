@@ -102,7 +102,7 @@ One module per concern, and one way to do each thing. A module does not reach in
 | `report.py` | What `terllm models` and `terllm status` show, as text or JSON, for the commands and the session. |
 | `tools.py` | Every tool the agent can call. |
 | `agent.py` | `create_agent` with its model, tools, middleware and instructions. |
-| `session.py` | The interactive session: the prompt loop, its conversation on a checkpointer thread, and its output. |
+| `session.py` | The interactive session: the prompt loop, its conversation on a SQLite checkpointer thread per folder, and its output. |
 | `serve.py` | `terllm serve`: the OpenAI-compatible chat completions endpoint on 127.0.0.1, over the agent without tools. |
 
 ## Out of scope for v1

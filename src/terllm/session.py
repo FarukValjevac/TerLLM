@@ -1,9 +1,11 @@
 """The interactive session: one conversation with the agent, until the user leaves with Ctrl-D or `/exit`.
 
-The conversation is kept by LangGraph's `InMemorySaver`, on one thread per conversation. Each turn starts from the
-checkpoint the last answered turn left, so a turn that does not finish (Ctrl-C, no model available, no key) leaves
-nothing behind: neither its question nor a tool call without its result reaches the model
-again. `/clear` starts a new thread.
+The conversation is kept by LangGraph's `SqliteSaver` in one SQLite file in TerLLM's data folder, readable by the user
+only, on one thread per conversation. Each turn starts from the checkpoint the last answered turn left, so a turn that
+does not finish (Ctrl-C, no model available, no key) leaves nothing behind: neither its question nor a tool call
+without its result reaches the model again. The same file remembers each folder's last thread and the checkpoint its
+last answered turn left, so starting the session again in a folder continues that conversation. `/clear` starts a new
+thread, which becomes the folder's last.
 
 The agent is built on the first turn and kept, so its `FreeTierFailover` serves the session. The checkpointer, the
 thread and the providers that refused their key belong to the session, not to the agent: `/model` builds the agent
@@ -29,15 +31,18 @@ pinned one, or `auto` and the model that answered last. Both come from `FreeTier
 each call that succeeded.
 """
 
+import os
+import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from difflib import unified_diff
 from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
+import platformdirs
 from langchain.agents.middleware.human_in_the_loop import ActionRequest
 from langchain_core.runnables import RunnableConfig
-from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph.state import CompiledStateGraph
 from prompt_toolkit import PromptSession, print_formatted_text
 from prompt_toolkit.completion import CompleteEvent, Completer, Completion, WordCompleter
@@ -68,13 +73,34 @@ COMMANDS = {
 }
 
 
+def database_path() -> Path:
+    return platformdirs.user_data_path("terllm") / "sessions.sqlite"
+
+
+def open_checkpointer(path: Path) -> SqliteSaver:
+    """The checkpointer on the SQLite file `path`, created readable by the user only (0600, its folder 0700) before
+    SQLite opens it. The caller closes its `conn`."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+    # The agent may checkpoint from a worker thread; `SqliteSaver` serialises its use of the connection with a lock.
+    connection = sqlite3.connect(path, check_same_thread=False)
+    with connection:
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS last_thread"
+            " (folder TEXT PRIMARY KEY, thread_id TEXT NOT NULL, checkpoint_id TEXT)"
+        )
+    return SqliteSaver(connection)
+
+
 class Session:
     """One conversation over `models` in priority order.
 
     `build(models, notify=..., checkpointer=..., refused=..., answered=..., can_change=...)` builds the agent
     (`agent.build_agent` with its other arguments bound). `statuses(models)` returns the models' cooldowns and usage
     now; `providers(notify)` lists the providers' models (`report.list_providers` with its other arguments bound).
-    `root` is the folder the agent works in. Everything goes to `output`.
+    `root` is the folder the agent works in; the session resumes its last conversation from `checkpointer`. Everything
+    goes to `output`.
     """
 
     def __init__(
@@ -85,6 +111,7 @@ class Session:
         statuses: Callable[[list[ModelId]], list[ModelStatus]],
         providers: Callable[[Callable[[str], None]], list[dict]],
         root: Path,
+        checkpointer: SqliteSaver,
     ) -> None:
         self._priority = list(models)
         self._pinned: ModelId | None = None
@@ -94,13 +121,13 @@ class Session:
         self._statuses = statuses
         self._providers = providers
         self._root = root
-        self._checkpointer = InMemorySaver()
+        self._checkpointer = checkpointer
         self._refused: dict[str, str] = {}
         self._agent: CompiledStateGraph | None = None
         self._line = ""
         self._sent = 0
         self._known: set[str] | None = None
-        self._config = self._new_thread()
+        self._config = self._last_thread()
         self._ids = WordCompleter(lambda: [AUTO, *map(str, self._priority)], sentence=True)
         self._completer = _Completer(self._ids)
 
@@ -145,7 +172,7 @@ class Session:
             case "/status":
                 self._print(report.status_table(self._statuses(self._priority)))
             case "/clear":
-                self._config = self._new_thread()
+                self._use(self._new_thread())
                 self._notice("Started a new conversation.")
             case "/help":
                 self._print(report.table([("COMMAND", "WHAT IT DOES"), *COMMANDS.items()]))
@@ -220,10 +247,10 @@ class Session:
         except BaseException:
             # Before the first answer there is no checkpoint to go back to: the thread holds only this failed turn.
             if "checkpoint_id" not in self._config.get("configurable", {}):
-                self._config = self._new_thread()
+                self._use(self._new_thread())
             raise
         thread: RunnableConfig = {"configurable": {"thread_id": self._config.get("configurable", {})["thread_id"]}}
-        self._config = self._agent.get_state(thread).config
+        self._use(self._agent.get_state(thread).config)
 
     def _approve(self, prompt: PromptSession, actions: list[ActionRequest]) -> list[bool]:
         """Show each change and ask for it in turn; only `y` or `yes` approves."""
@@ -282,6 +309,26 @@ class Session:
 
     def _new_thread(self) -> RunnableConfig:
         return {"configurable": {"thread_id": uuid4().hex}}
+
+    def _last_thread(self) -> RunnableConfig:
+        """The folder's last conversation at its last answered turn, or a new one when it has none."""
+        row = self._checkpointer.conn.execute(
+            "SELECT thread_id, checkpoint_id FROM last_thread WHERE folder = ?", (str(self._root.resolve()),)
+        ).fetchone()
+        # Without an answered turn the thread holds nothing to go on from, at most a turn that did not finish.
+        if row is None or row[1] is None:
+            return self._new_thread()
+        return {"configurable": {"thread_id": row[0], "checkpoint_id": row[1]}}
+
+    def _use(self, config: RunnableConfig) -> None:
+        """Go on from `config` and make it the folder's last conversation."""
+        self._config = config
+        configurable = config.get("configurable", {})
+        with self._checkpointer.lock, self._checkpointer.conn as connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO last_thread VALUES (?, ?, ?)",
+                (str(self._root.resolve()), configurable["thread_id"], configurable.get("checkpoint_id")),
+            )
 
     def _stream(self, text: str) -> None:
         """Print a piece of the answer as it arrives: whole words only, so `shown` sees every key in one piece. The

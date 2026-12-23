@@ -1,5 +1,8 @@
 import io
 import json
+import sqlite3
+import stat
+import weakref
 from datetime import UTC, datetime, timedelta
 from itertools import repeat
 
@@ -30,7 +33,7 @@ from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.limits import Failure, FailureKind
 from terllm.middleware import FreeTierFailover, NoModelAvailable, SessionSummarization
-from terllm.session import COMMANDS, Session
+from terllm.session import COMMANDS, Session, database_path, open_checkpointer
 from terllm.state import State
 from terllm.tools import change_tools, folder_tools
 
@@ -87,25 +90,29 @@ class Chat:
     """A session over fake chat models, typed into through a pipe; everything it prints is in `printed`.
 
     Providers in `no_key` have no key; `now` is the clock. With `terminal`, it prints as on a terminal, colours
-    included.
+    included. The conversation is kept in `tmp_path`, so a second chat there starts the session again; `root` is the
+    folder it is started in, `tmp_path` unless given.
     """
 
-    def __init__(self, tmp_path, replies, models=(GEMINI,), terminal=False, catalog=None):
+    def __init__(self, tmp_path, replies, models=(GEMINI,), terminal=False, catalog=None, root=None):
         self.models = {model: FakeChatModel(messages=iter(replies.get(model, []))) for model in models}
         self.catalog = catalog or Catalog({})
         self.no_key = set()
         self.now = NOW
         self.builds = 0
         self.out = io.StringIO()
-        self.root = tmp_path
+        self.root = root or tmp_path
         self.state = State(tmp_path / "state.json")
+        self.checkpointer = open_checkpointer(tmp_path / "sessions.sqlite")
+        weakref.finalize(self, self.checkpointer.conn.close)
         self.session = Session(
             list(models),
             self._build,
             Vt100_Output(self.out, lambda: Size(24, 80), term="xterm") if terminal else PlainTextOutput(self.out),
             statuses=lambda models: self.state.status(models, self.now),
             providers=lambda notify: [],
-            root=tmp_path,
+            root=self.root,
+            checkpointer=self.checkpointer,
         )
 
     def _build(self, models, **kwargs):
@@ -349,6 +356,7 @@ def test_any_valid_id_can_be_pinned_even_one_not_in_the_config(tmp_path):
         statuses=lambda models: [],
         providers=lambda notify: [],
         root=tmp_path,
+        checkpointer=chat.checkpointer,
     )
 
     chat.type(f"/model {OPENROUTER}\rHi\r{CTRL_D}")
@@ -413,6 +421,87 @@ def test_clear_starts_a_new_conversation(tmp_path):
     assert chat.printed == ["Paris.", BY_GEMINI, "Started a new conversation.", "Hello.", BY_GEMINI]
     assert conversation(chat.models[GEMINI].calls[-1]) == [("HumanMessage", "Hi")]
     assert chat.builds == 1
+
+
+def test_starting_again_in_the_same_folder_continues_the_conversation(tmp_path):
+    Chat(tmp_path, {GEMINI: ["Paris."]}).type(f"Capital of France?\r{CTRL_D}")
+    chat = Chat(tmp_path, {GEMINI: ["About 2 million."]})
+
+    chat.type(f"How many people live there?\r{CTRL_D}")
+
+    assert conversation(chat.models[GEMINI].calls[-1]) == [
+        ("HumanMessage", "Capital of France?"),
+        ("AIMessage", "Paris."),
+        ("HumanMessage", "How many people live there?"),
+    ]
+
+
+def test_another_folder_gets_its_own_conversation(tmp_path):
+    (tmp_path / "other").mkdir()
+    Chat(tmp_path, {GEMINI: ["Paris."]}).type(f"Capital of France?\r{CTRL_D}")
+    other = Chat(tmp_path, {GEMINI: ["Hello."]}, root=tmp_path / "other")
+    other.type(f"Hi\r{CTRL_D}")
+    again = Chat(tmp_path, {GEMINI: ["About 2 million."]})
+    again.type(f"How many people live there?\r{CTRL_D}")
+
+    assert conversation(other.models[GEMINI].calls[-1]) == [("HumanMessage", "Hi")]
+    assert conversation(again.models[GEMINI].calls[-1])[0] == ("HumanMessage", "Capital of France?")
+
+
+def test_after_clear_starting_again_continues_the_new_conversation(tmp_path):
+    Chat(tmp_path, {GEMINI: ["Paris.", "Hello."]}).type(f"Capital of France?\r/clear\rHi\r{CTRL_D}")
+    chat = Chat(tmp_path, {GEMINI: ["Fine."]})
+
+    chat.type(f"How are you?\r{CTRL_D}")
+
+    assert conversation(chat.models[GEMINI].calls[-1]) == [
+        ("HumanMessage", "Hi"),
+        ("AIMessage", "Hello."),
+        ("HumanMessage", "How are you?"),
+    ]
+
+
+def test_clear_and_leaving_starts_the_next_session_empty(tmp_path):
+    Chat(tmp_path, {GEMINI: ["Paris."]}).type(f"Capital of France?\r/clear\r{CTRL_D}")
+    chat = Chat(tmp_path, {GEMINI: ["Hello."]})
+
+    chat.type(f"Hi\r{CTRL_D}")
+
+    assert conversation(chat.models[GEMINI].calls[-1]) == [("HumanMessage", "Hi")]
+
+
+@pytest.mark.parametrize("answered_before", [False, True])
+def test_starting_again_after_a_cancelled_turn_leaves_it_out(tmp_path, answered_before):
+    before = ["Hello.", KeyboardInterrupt()] if answered_before else [KeyboardInterrupt()]
+    Chat(tmp_path, {GEMINI: before}).type(f"{'Hi\r' if answered_before else ''}Write a novel\r{CTRL_D}")
+    chat = Chat(tmp_path, {GEMINI: ["Fine."]})
+
+    chat.type(f"How are you?\r{CTRL_D}")
+
+    earlier = [("HumanMessage", "Hi"), ("AIMessage", "Hello.")] if answered_before else []
+    assert conversation(chat.models[GEMINI].calls[-1]) == [*earlier, ("HumanMessage", "How are you?")]
+
+
+def test_the_database_is_readable_by_the_user_only_from_its_creation(tmp_path, monkeypatch):
+    path = tmp_path / "data" / "sessions.sqlite"
+    modes = []
+    connect = sqlite3.connect
+
+    def connect_noting_the_mode(*args, **kwargs):
+        modes.append(path.stat().st_mode)
+        return connect(*args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", connect_noting_the_mode)
+
+    open_checkpointer(path).conn.close()
+
+    assert [stat.S_IMODE(mode) for mode in modes] == [0o600]
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+
+
+def test_tests_keep_the_database_under_tmp_path(tmp_path):
+    assert database_path().is_relative_to(tmp_path)
 
 
 def test_help_lists_every_command(tmp_path):
