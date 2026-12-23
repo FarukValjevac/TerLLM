@@ -33,6 +33,8 @@ BASE_URLS = {
 TIMEOUT = 120.0
 LIST_TIMEOUT = 30.0
 SIGNATURES = "thought_signatures"
+# Google's documented dummy for a tool call Gemini did not make (one from another model), so Gemini skips the check.
+NO_SIGNATURE = "skip_thought_signature_validator"
 
 
 class ListError(Exception):
@@ -50,7 +52,7 @@ def _signatures(raw_tool_calls: list[dict[str, Any]] | None) -> dict[str, str]:
         call["id"]: signature
         for call in raw_tool_calls or []
         if call.get("id")
-        and (signature := (call.get("extra_content") or {}).get("google", {}).get("thought_signature"))
+        and (signature := ((call.get("extra_content") or {}).get("google") or {}).get("thought_signature"))
     }
 
 
@@ -60,11 +62,17 @@ class _GeminiChat(ChatOpenAI):
 
     They come on each tool call as `extra_content.google.thought_signature` and are kept in the message's
     `additional_kwargs[SIGNATURES]`, by tool call ID, so they merge when streamed and stay in a stored conversation.
+    A message with tool calls but no signature (made by another model) gets `NO_SIGNATURE` on its first call, the
+    only one Gemini checks.
     """
 
     def _create_chat_result(self, response: Any, generation_info: dict | None = None) -> ChatResult:
         result = super()._create_chat_result(response, generation_info)
-        raw = response if isinstance(response, dict) else response.model_dump()
+        raw = (
+            response
+            if isinstance(response, dict)
+            else response.model_dump(exclude={"choices": {"__all__": {"message": {"parsed"}}}}, warnings=False)
+        )
         for generation, choice in zip(result.generations, raw["choices"], strict=True):
             if signatures := _signatures(choice["message"].get("tool_calls")):
                 generation.message.additional_kwargs[SIGNATURES] = signatures
@@ -83,13 +91,12 @@ class _GeminiChat(ChatOpenAI):
 
     def _get_request_payload(self, input_: LanguageModelInput, *, stop: list[str] | None = None, **kwargs) -> dict:
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
-        signatures = {
-            call_id: signature
-            for message in self._convert_input(input_).to_messages()
-            for call_id, signature in message.additional_kwargs.get(SIGNATURES, {}).items()
-        }
-        for message in payload["messages"]:
-            for call in message.get("tool_calls") or []:
+        for message, sent in zip(self._convert_input(input_).to_messages(), payload["messages"], strict=True):
+            calls = sent.get("tool_calls") or []
+            signatures = message.additional_kwargs.get(SIGNATURES) or {}
+            if calls and not signatures:
+                signatures = {calls[0]["id"]: NO_SIGNATURE}
+            for call in calls:
                 if signature := signatures.get(call["id"]):
                     call["extra_content"] = {"google": {"thought_signature": signature}}
         return payload

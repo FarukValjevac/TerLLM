@@ -5,14 +5,14 @@ from pathlib import Path
 import httpx2
 import openai
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolCall, ToolMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.base import empty_checkpoint
 
 from terllm import models
 from terllm.config import ModelId
 from terllm.keys import KeysError
-from terllm.models import BASE_URLS, TIMEOUT, ListError, chat_model, list_models
+from terllm.models import BASE_URLS, SIGNATURES, TIMEOUT, ListError, chat_model, list_models
 from terllm.session import open_checkpointer
 
 GEMINI_KEY = "gemini-key-not-real"
@@ -182,6 +182,32 @@ def test_openrouter_neither_keeps_nor_sends_a_thought_signature(serve, caller):
 
     assert type(chat_model(OPENROUTER)) is ChatOpenAI
     assert follow_up(OPENROUTER, call, server) == [None, [GLOB], None]
+
+
+def test_tool_calls_another_model_made_reach_gemini_with_the_dummy_signature_on_the_first_only(serve):
+    body = completion(content=None, finish_reason="tool_calls")
+    body["choices"][0]["message"]["tool_calls"] = [GLOB, {**GLOB, "id": "call-2"}]
+    server = serve(httpx2.Response(200, json=body), httpx2.Response(200, json=completion()))
+    call = chat_model(OPENROUTER, server.client).invoke("Find the Python files.")
+    dummy = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+
+    sent = follow_up(GEMINI, call, server)
+
+    assert sent == [None, [{**GLOB, "extra_content": dummy}, {**GLOB, "id": "call-2"}], None]
+
+
+def test_each_gemini_tool_call_gets_back_its_own_signature_when_an_id_repeats(serve):
+    server = serve(httpx2.Response(200, json=completion()))
+    tool_call = ToolCall(name="glob_search", args={"pattern": "*.py"}, id="call-1")
+    messages = [HumanMessage("Find the Python files.")]
+    for signature in ("A", "B"):
+        messages.append(AIMessage("", tool_calls=[tool_call], additional_kwargs={SIGNATURES: {"call-1": signature}}))
+        messages.append(ToolMessage("a.py", tool_call_id="call-1"))
+
+    chat_model(GEMINI, server.client).invoke(messages)
+
+    sent = [message.get("tool_calls") for message in json.loads(server.requests[0].content)["messages"]]
+    assert [calls[0]["extra_content"]["google"]["thought_signature"] for calls in sent if calls] == ["A", "B"]
 
 
 def test_a_timeout_raises_once_and_is_not_retried(serve):
