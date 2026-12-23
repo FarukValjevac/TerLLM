@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.6.0](https://github.com/FarukValjevac/TerLLM/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* fail over only before the first streamed chunk ([#126](https://github.com/FarukValjevac/TerLLM/issues/126)) ([6e02ea6](https://github.com/FarukValjevac/TerLLM/commit/6e02ea6063f6a7a0ceaee8e8a624b939ae571fa7))
+* hand a part of the work to a read-only subagent with task ([#139](https://github.com/FarukValjevac/TerLLM/issues/139)) ([4e1f04c](https://github.com/FarukValjevac/TerLLM/commit/4e1f04c6f6b42673b8d36499b144c658376d66ae))
+* keep the session's conversation in SQLite and resume it per folder ([#128](https://github.com/FarukValjevac/TerLLM/issues/128)) ([ede85cc](https://github.com/FarukValjevac/TerLLM/commit/ede85cc8fb372cc4300b990650d3c9c995d9e744))
+* let subagents in the session change files behind its approvals ([#140](https://github.com/FarukValjevac/TerLLM/issues/140)) ([450d16e](https://github.com/FarukValjevac/TerLLM/commit/450d16e0c367f836c804ce7fa3cf2add34bf9bff))
+* prune cleared conversations older than 30 days when the session starts ([#135](https://github.com/FarukValjevac/TerLLM/issues/135)) ([726e488](https://github.com/FarukValjevac/TerLLM/commit/726e488978214110b1c54bc4a138ad15d6506045))
+* score models on coding tasks with a manual evals runner ([#134](https://github.com/FarukValjevac/TerLLM/issues/134)) ([f6f44a6](https://github.com/FarukValjevac/TerLLM/commit/f6f44a614e3d196709433c9a6a99555ce139fd8b))
+* serve OpenAI-style chat completions on localhost with failover ([#129](https://github.com/FarukValjevac/TerLLM/issues/129)) ([5423116](https://github.com/FarukValjevac/TerLLM/commit/54231168c9f0bfd95ca00e446743f918be29369e))
+* set the default model order from the eval results ([#136](https://github.com/FarukValjevac/TerLLM/issues/136)) ([88b2b54](https://github.com/FarukValjevac/TerLLM/commit/88b2b54121cf3145cabf5b35b4dcfe64d42c7601))
+* stream the answer into the session ([#120](https://github.com/FarukValjevac/TerLLM/issues/120)) ([9348fe0](https://github.com/FarukValjevac/TerLLM/commit/9348fe041731428d0025d03d4c69d88e66b0d303))
+
+
+### Bug Fixes
+
+* hide keys in live test failures and refuse a broken key paste ([#142](https://github.com/FarukValjevac/TerLLM/issues/142)) ([63e05fe](https://github.com/FarukValjevac/TerLLM/commit/63e05fe9fdda05c2ead38ee7df47bf05a5ea7007))
+* redact keys before the session's conversation is stored ([#133](https://github.com/FarukValjevac/TerLLM/issues/133)) ([9b2d658](https://github.com/FarukValjevac/TerLLM/commit/9b2d658bbb6317d48300c82db8899b0ef5bef107))
+* send Gemini thought signatures back on each tool call ([#144](https://github.com/FarukValjevac/TerLLM/issues/144)) ([66b5b9c](https://github.com/FarukValjevac/TerLLM/commit/66b5b9cd9c1aa51cbff24f4028d93d3719838dad))
+
 ## [0.5.0](https://github.com/FarukValjevac/TerLLM/compare/v0.4.1...v0.5.0) (2026-12-22)
 
 
