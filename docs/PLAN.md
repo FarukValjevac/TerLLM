@@ -68,8 +68,9 @@ product being built together.
   being retried by the SDK. OpenRouter's errors inside an HTTP 200 are checked by TerLLM itself.
 - **The parsing stays plain Python.** Reset times and failure classes (`limits.py`) and the state file know nothing
   about LangChain, so they are easy to test and to reuse.
-- **"Strongest" means first in the user's list.** TerLLM ships a default order; ranking by measured quality needs
-  evals and comes later.
+- **"Strongest" means first in the user's list.** TerLLM ships a default order, and it comes from the evals: most
+  tasks passed first, then fewer model calls. A test fails when `DEFAULT_PRIORITY` disagrees with
+  `evals/results.json`.
 - **`ask` does not stream.** It waits for the whole answer, so failover never happens halfway through it. The
   session streams its answers; a model that fails after its first chunk is not replaced, the answer stops there.
 - **Free tiers only.** Gemini (AI Studio) and OpenRouter `:free` models. Paid keys as a fallback come later.
