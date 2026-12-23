@@ -74,8 +74,8 @@ The agent reads files and searches them by name and by text, only inside the fol
 it never changes files or runs commands. Each tool call shows one line on stderr, such as `read_file src/app.py`,
 with no file contents. For a part that needs a lot of reading, such as surveying a module, the agent can hand it to a
 subagent with `task`: it reads and searches in a fresh context, with the same models, failover and call limits, and
-only its answer comes back (shown as `task <description>`). A subagent never changes anything and cannot start one of
-its own. The answer goes to stdout, and the tool lines and notices about models switching go to stderr, so
+only its answer comes back (shown as `task <description>`). A subagent cannot start one of its own, and with `ask` it
+never changes anything either. The answer goes to stdout, and the tool lines and notices about models switching go to stderr, so
 `answer.txt` holds only the answer. `ask` exits with 0 when it answered, 1 when no key is set or the config is invalid,
 2 when the question is empty, 3 when no model is available right now (the message says until when) and 4 when it
 stopped at a call limit.
@@ -104,7 +104,9 @@ much is hidden, and `a` shows the whole diff. Keys are redacted and control char
 so nothing shown can rewrite your terminal. `Apply? [y/N]` or `Run? [y/N]` takes `y` or `yes`; anything else, Enter,
 Ctrl-C or Ctrl-D refuses that change, the agent is told so and goes on without it. A command runs with your rights,
 not in a sandbox, so read it before you say yes. Ctrl-C while the agent works cancels the turn as usual, but changes
-you already approved in that turn stay in your files: the conversation forgets them, your folder does not. For work
+you already approved in that turn stay in your files: the conversation forgets them, your folder does not. A subagent
+can change files and run commands too, asked for in the same way under its task (`task <description>: Edit app.py:`);
+its task line shows again as it goes on after your answer. For work
 of several steps the agent keeps a to-do list, shown dimmed whenever it changes and before the change it leads to:
 `[ ]` to do, `[~]` in progress, `[x]` done.
 

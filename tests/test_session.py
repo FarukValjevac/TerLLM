@@ -1268,3 +1268,54 @@ def test_a_subagent_shows_its_line_and_leaves_nothing_in_the_conversations_file(
     assert chat.printed[:3] == ["task Survey main.py.", "read_file main.py", "Done."]
     rows = chat.checkpointer.conn.execute("SELECT DISTINCT checkpoint_ns FROM checkpoints").fetchall()
     assert rows == [("",)]
+
+
+SUBAGENT_EDIT = calling("task", description="Change  hello\nto bye.")
+SUBAGENT_TASK = "task Change hello to bye."
+
+
+@pytest.mark.parametrize(("reply", "after"), [("y", "bye\n"), ("n", "hello\n")])
+def test_a_subagents_change_is_asked_for_under_its_task_and_made_only_after_a_yes(tmp_path, reply, after):
+    """The task's line comes again as the subagent goes on; its run is never written to the conversations file."""
+    (tmp_path / "notes.txt").write_text("hello\n")
+    replies = [SUBAGENT_EDIT, AIMessage("", tool_calls=[EDIT]), "Its answer.", "Done."]
+    chat = Chat(tmp_path, {GEMINI: replies})
+
+    chat.type(f"Change hello to bye.\r{reply}\r{CTRL_D}")
+
+    assert (tmp_path / "notes.txt").read_text() == after
+    made = ["edit_file notes.txt"] if reply == "y" else []
+    assert chat.printed == [
+        SUBAGENT_TASK,
+        f"{SUBAGENT_TASK}: Edit notes.txt:",
+        "  -hello",
+        "  +bye",
+        SUBAGENT_TASK,
+        *made,
+        "Done.",
+        BY_GEMINI,
+    ]
+    calls = chat.models[GEMINI].calls
+    [(name, status, text)] = results(calls[2])
+    assert (name, status) == ("edit_file", "success" if reply == "y" else "error")
+    assert reply == "y" or text.startswith("User rejected the tool call for `edit_file`")
+    assert results(calls[3]) == [("task", "success", "Its answer.")]
+    rows = chat.checkpointer.conn.execute("SELECT DISTINCT checkpoint_ns FROM checkpoints").fetchall()
+    assert rows == [("",)]
+    assert chat.checkpointer.conn.execute("SELECT count(*) FROM writes WHERE checkpoint_ns != ''").fetchone() == (0,)
+
+
+def test_ctrl_c_in_a_subagent_cancels_the_whole_turn_but_its_change_stays(tmp_path):
+    (tmp_path / "notes.txt").write_text("hello\n")
+    replies = ["Hello.", SUBAGENT_EDIT, AIMessage("", tool_calls=[EDIT]), KeyboardInterrupt(), "Fine."]
+    chat = Chat(tmp_path, {GEMINI: replies})
+
+    chat.type(f"Hi\rChange hello to bye.\ry\rHow are you?\r{CTRL_D}")
+
+    assert (tmp_path / "notes.txt").read_text() == "bye\n"
+    assert chat.printed[-3:] == ["Cancelled.", "Fine.", BY_GEMINI]
+    assert conversation(chat.models[GEMINI].calls[-1]) == [
+        ("HumanMessage", "Hi"),
+        ("AIMessage", "Hello."),
+        ("HumanMessage", "How are you?"),
+    ]

@@ -20,9 +20,10 @@ The agent can edit files and run commands in the folder `root`, each only after 
 shows it and asks. A command is shown in full with the folder it runs in; an edit as its path and a diff of at most
 `MAX_SHOWN` lines of `MAX_SHOWN_CHARS` characters, every cut marked and counted in the question, where `a` shows the
 whole diff. Everything shown is redacted and its control characters escaped, so it cannot fake lines on the
-terminal. Only `y` or `yes` approves; anything else, Enter, Ctrl-C or Ctrl-D refuses that one change, the agent hears
-so and the turn goes on: Ctrl-C while the agent works cancels it. A cancelled turn is rolled back like any other, but
-the changes already made to files stay.
+terminal. A change a subagent asks for is headed by its task. Only `y` or `yes` approves; anything else, Enter,
+Ctrl-C or Ctrl-D refuses that one change, the agent hears so and the turn goes on: Ctrl-C while the agent works,
+also in a subagent, cancels it. A cancelled turn is rolled back like any other, but the changes already made to
+files stay.
 
 Answers are printed as they arrive, word by word, redacted and escaped (`keys.shown`); a model turn that goes on to
 call tools shows its text too. Command output is printed when it is finished. Notices are printed dimmed as they
@@ -88,7 +89,8 @@ def database_path() -> Path:
 class Checkpointer(SqliteSaver):
     """A `SqliteSaver` that writes every key redacted and reads back what this process wrote unredacted, so an approved
     call runs with the arguments that were shown. A restart resumes a last answered turn only, never a pending call,
-    so the redacted file is all it needs. The keys redacted are the ones `look_up_keys` last found."""
+    so the redacted file is all it needs, and a subagent's run, which matters only while it waits for an approval, is
+    kept in memory only. The keys redacted are the ones `look_up_keys` last found."""
 
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._redacting = _Redacting()
@@ -107,17 +109,23 @@ class Checkpointer(SqliteSaver):
         metadata: CheckpointMetadata,
         new_versions: ChannelVersions,
     ) -> RunnableConfig:
-        self._memory.put(config, checkpoint, metadata, new_versions)
-        return super().put(config, checkpoint, metadata, new_versions)
+        stored = self._memory.put(config, checkpoint, metadata, new_versions)
+        return stored if _subagent(config) else super().put(config, checkpoint, metadata, new_versions)
 
     def put_writes(
         self, config: RunnableConfig, writes: Sequence[tuple[str, Any]], task_id: str, task_path: str = ""
     ) -> None:
         self._memory.put_writes(config, writes, task_id, task_path)
-        super().put_writes(config, writes, task_id, task_path)
+        if not _subagent(config):
+            super().put_writes(config, writes, task_id, task_path)
 
     def get_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
         return self._memory.get_tuple(config) or super().get_tuple(config)
+
+
+def _subagent(config: RunnableConfig) -> bool:
+    """Whether `config` is a subagent's run (the main agent's namespace is empty), which only waits for an approval."""
+    return bool(config.get("configurable", {}).get("checkpoint_ns"))
 
 
 class _Redacting(JsonPlusSerializer):
@@ -365,8 +373,9 @@ class Session:
             # The model's arguments are not checked before the tool runs: any may be missing or of another type.
             name, args = action["name"], {key: str(value) for key, value in action["args"].items()}
             hidden, full = "", []
+            task = f"{shown(description)}: " if (description := action.get("description")) else ""
             if name == "edit_file":
-                self._print(f"Edit {shown(args.get('path', ''))}:")
+                self._print(f"{task}Edit {shown(args.get('path', ''))}:")
                 old, new = _lines(args.get("old", "")), _lines(args.get("new", ""))
                 diff = [
                     f"  {shown(line)}" for line in list(unified_diff(old, new, lineterm=""))[2:] if line[:2] != "@@"
@@ -374,7 +383,7 @@ class Session:
                 hidden = self._show_cut(diff)
                 full = diff if hidden else []
             else:
-                self._print(f"Run in {shown(str(self._root))}:")
+                self._print(f"{task}Run in {shown(str(self._root))}:")
                 for line in _lines(args.get("command", "")):
                     self._print(f"  {shown(line)}")
             if hidden:
