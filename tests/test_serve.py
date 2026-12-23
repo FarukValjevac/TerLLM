@@ -1,6 +1,8 @@
+import http.client
 import json
 import threading
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler
 
 import httpx2
 import openai
@@ -28,7 +30,7 @@ def rate_limited() -> openai.RateLimitError:
 @pytest.fixture
 def start(tmp_path, loopback):
     """Start `terllm serve` on a free port in a thread over fake models; returns a client and the notices."""
-    servers = []
+    servers, clients = [], []
 
     def run(fakes: dict[ModelId, FakeChatModel | Exception]):
         def chat_model(model):
@@ -43,9 +45,12 @@ def start(tmp_path, loopback):
         )
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         servers.append(server)
-        return httpx2.Client(base_url=f"http://127.0.0.1:{server.server_port}/v1"), notices
+        clients.append(httpx2.Client(base_url=f"http://127.0.0.1:{server.server_port}/v1"))
+        return clients[-1], notices
 
     yield run
+    for client in clients:
+        client.close()
     for server in servers:
         server.shutdown()
         server.server_close()
@@ -161,6 +166,73 @@ def test_an_unexpected_error_gets_a_500_without_the_key(start, memory_keyring):
 
     assert response.status_code == 500
     assert response.json()["error"]["message"] == "RuntimeError: failed with [REDACTED]"
+
+
+def test_a_failed_write_shows_its_traceback_without_the_key(start, memory_keyring, monkeypatch, capsys):
+    memory_keyring.set_password("terllm", "gemini", "key-not-real")
+    client, notices = start({GEMINI: FakeChatModel(messages=iter([RuntimeError("failed with key-not-real")]))})
+
+    def gone(self, *args):
+        raise BrokenPipeError("the client left")
+
+    monkeypatch.setattr(BaseHTTPRequestHandler, "send_response", gone)
+    with pytest.raises(httpx2.HTTPError):
+        chat(client, messages=[{"role": "user", "content": "Hi"}])
+
+    assert "BrokenPipeError: the client left" in notices
+    assert "RuntimeError: failed with [REDACTED]" in notices
+    assert "key-not-real" not in "".join(notices) + capsys.readouterr().err
+
+
+@pytest.mark.parametrize("host", ["evil.example:8765", "evil.example", "127.0.0.1:1"])
+def test_a_request_for_another_host_gets_a_403(start, host):
+    model = FakeChatModel(messages=iter([AIMessage("Hello.")]))
+    client, _ = start({GEMINI: model})
+
+    for response in (
+        client.get("/models", headers={"host": host}),
+        client.post(
+            "/chat/completions", json={"messages": [{"role": "user", "content": "Hi"}]}, headers={"host": host}
+        ),
+    ):
+        assert response.status_code == 403
+        assert response.json()["error"]["type"] == "forbidden"
+    assert model.calls == []
+
+
+def test_localhost_as_the_host_is_answered(start):
+    client, _ = start({GEMINI: FakeChatModel(messages=iter([]))})
+
+    assert client.get("/models", headers={"host": f"localhost:{client.base_url.port}"}).status_code == 200
+
+
+def test_a_post_that_is_not_json_gets_a_415(start):
+    model = FakeChatModel(messages=iter([AIMessage("Hello.")]))
+    client, _ = start({GEMINI: model})
+    body = json.dumps({"messages": [{"role": "user", "content": "Hi"}]})
+
+    response = client.post("/chat/completions", content=body, headers={"content-type": "text/plain"})
+
+    assert response.status_code == 415
+    assert model.calls == []
+
+
+@pytest.mark.parametrize("length", ["abc", "-1"])
+def test_a_bad_content_length_gets_a_400(start, length):
+    client, _ = start({GEMINI: FakeChatModel(messages=iter([]))})
+    port = client.base_url.port
+    assert port
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    connection.putrequest("POST", "/v1/chat/completions", skip_accept_encoding=True)
+    connection.putheader("content-type", "application/json")
+    connection.putheader("content-length", length)
+    connection.endheaders()
+
+    response = connection.getresponse()
+
+    assert response.status == 400
+    assert "content-length" in json.loads(response.read())["error"]["message"]
+    connection.close()
 
 
 def test_an_unknown_path_gets_a_404(start):

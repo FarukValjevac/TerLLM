@@ -147,7 +147,7 @@ def build_agent(
     approval, which needs the `checkpointer`, and keeps a to-do list. Raises `KeysError` when no provider in `models`
     has a key. Without `root`, it has no tools and no system prompt, and cannot take `can_change`.
     """
-    tools = folder_tools(root) if root else []
+    tools = folder_tools(root) if root is not None else []
     approval, planning = [], []
     first_model = _first_with_key(models, chat_model)
     failover = FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered)
@@ -155,7 +155,8 @@ def build_agent(
     middleware_tools = []
     system_prompt = CHANGING_PROMPT if can_change else SYSTEM_PROMPT
     if can_change:
-        assert root
+        if root is None:
+            raise ValueError("An agent that changes files needs the folder it works in.")
         changes = change_tools(root)
         tools += changes
         approval = [
@@ -195,7 +196,7 @@ def build_agent(
     return create_agent(
         model=first_model,
         tools=tools,
-        system_prompt=system_prompt if root else None,
+        system_prompt=system_prompt if root is not None else None,
         middleware=middleware,
         checkpointer=checkpointer,
     )

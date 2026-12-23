@@ -106,7 +106,8 @@ def _files(folder):
     [invocation for invocations in INVOCATIONS.values() for invocation in invocations]
     + [([*path, "--help"], None) for path in INVOCATIONS],
 )
-def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_dir, echo_server, served):
+def test_no_command_writes_a_key(args, stdin, memory_keyring, monkeypatch, user_dir, echo_server, request):
+    served = request.getfixturevalue("served") if args[:1] == ["serve"] else []
     memory_keyring.set_password("terllm", "gemini", KEYCHAIN_KEY)
     monkeypatch.setenv("OPENROUTER_API_KEY", ENV_KEY)
     if args:

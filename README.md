@@ -132,7 +132,8 @@ least one provider listed its models, 1 otherwise.
 
 `terllm serve` puts your model order behind an OpenAI-compatible API on `127.0.0.1:8765` (`--port` picks another
 port, `0` a free one), so other tools get the same failover. It listens on 127.0.0.1 only and there is no option to
-listen elsewhere. `POST /v1/chat/completions` takes `system`, `user` and `assistant` messages with text content and
+listen elsewhere. So that a web page in your browser cannot use it either, it answers only requests addressed to
+`127.0.0.1:<port>` or `localhost:<port>` (others get a 403) and only JSON bodies (others get a 415). `POST /v1/chat/completions` takes `system`, `user` and `assistant` messages with text content and
 answers with the model that answered in `model`; the request's own `model` is ignored. TerLLM adds no tools and no
 instructions of its own. `GET /v1/models` lists your order. Streaming and client tools are not supported yet: a
 request with `stream: true` or `tools` gets a 400, as does a malformed one; when no model is available it gets a 503

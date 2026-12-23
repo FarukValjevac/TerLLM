@@ -3,10 +3,16 @@
 `POST /v1/chat/completions` runs the request's messages on an agent of its own (`agent.build_agent` without a folder:
 no tools, no instructions of TerLLM's), so every request gets the same failover over the configured order as `ask`.
 The response names the model that answered. `GET /v1/models` lists the order. No streaming and no client tools yet:
-a request asking for either gets a 400. Every error body goes through `keys.redact`.
+a request asking for either gets a 400. Every error body goes through `keys.redact`, and so does the traceback of a
+request that failed past its handler, such as a client gone before its answer was sent.
+
+Binding to 127.0.0.1 does not keep a web page in the user's browser out, so a request must name the server itself
+as its `Host` (no DNS rebinding) and a POST must be `application/json`, which a page cannot send across origins
+without a preflight, and the server answers none.
 """
 
 import json
+import traceback
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import datetime
@@ -60,16 +66,25 @@ def make_server(
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            if not self._local():
+                return self._error(403, "Only requests to this server's own address are answered.", "forbidden")
             if self.path != "/v1/models":
                 return self._error(404, f"No route {self.path}.", "not_found")
             data = [{"id": str(model), "object": "model", "created": 0, "owned_by": model.provider} for model in models]
             self._send(200, {"object": "list", "data": data})
 
         def do_POST(self) -> None:
+            if not self._local():
+                return self._error(403, "Only requests to this server's own address are answered.", "forbidden")
             if self.path != "/v1/chat/completions":
                 return self._error(404, f"No route {self.path}.", "not_found")
+            if self.headers.get_content_type() != "application/json":
+                return self._error(415, "The body must be `application/json`.", "invalid_request_error")
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)))
+                length = self.headers.get("content-length") or "0"
+                if not length.isdigit():
+                    raise _BadRequest("`content-length` must be a number of bytes.")
+                body = json.loads(self.rfile.read(int(length)))
                 if not isinstance(body, dict):
                     raise _BadRequest("The body must be a JSON object.")
                 if body.get("stream"):
@@ -86,6 +101,10 @@ def make_server(
             except Exception as error:  # the default handler would print its traceback unredacted and the client hang
                 self._error(500, f"{type(error).__name__}: {error}", "server_error")
 
+        def _local(self) -> bool:
+            port = server.server_port
+            return self.headers.get("host") in {f"{HOST}:{port}", f"localhost:{port}"}
+
         def _error(self, status: int, message: str, kind: str) -> None:
             self._send(status, {"error": {"message": keys.redact(message), "type": kind, "code": None}})
 
@@ -100,7 +119,14 @@ def make_server(
         def log_message(self, format: str, *args: object) -> None:
             pass  # the default writes every request to stderr, past `keys.shown`
 
-    return ThreadingHTTPServer((HOST, port), Handler)
+    server = ThreadingHTTPServer((HOST, port), Handler)
+
+    def handle_error(request: object, client_address: object) -> None:
+        for line in keys.redact(traceback.format_exc()).splitlines():
+            notify(line)
+
+    server.handle_error = handle_error  # the default prints the traceback past `keys.redact`
+    return server
 
 
 def _messages(body: dict) -> list[BaseMessage]:
