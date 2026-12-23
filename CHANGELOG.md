@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/FarukValjevac/TerLLM/compare/v0.6.0...v0.6.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* run the live tests on every default model of a provider ([#146](https://github.com/FarukValjevac/TerLLM/issues/146)) ([b089f16](https://github.com/FarukValjevac/TerLLM/commit/b089f1632b117deb1ecd710670a301edd4addeed))
+
 ## [0.6.0](https://github.com/FarukValjevac/TerLLM/compare/v0.5.0...v0.6.0) (2026-12-23)
 
 
