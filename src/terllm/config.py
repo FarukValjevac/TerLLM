@@ -22,12 +22,13 @@ import platformdirs
 from terllm.keys import ENV_VARS
 
 # Strongest for coding first. Checked 2026-12-14 against openrouter.ai/api/v1/models, models.dev and
-# Gemini's pricing page (free tier).
+# Gemini's pricing page (free tier). glm-5.3 moved below nemotron on 2026-12-23: it answered 429 to every
+# request that day, while nemotron answered.
 DEFAULT_PRIORITY = (
     "gemini/gemini-4-hydrogen",
-    "openrouter/z-ai/glm-5.3:free",
-    "gemini/gemini-3.8-flash",
     "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+    "gemini/gemini-3.8-flash",
+    "openrouter/z-ai/glm-5.3:free",
     "gemini/gemini-3.5-flash-lite",
 )
 FIELDS = ("priority", "prefer", "exclude", "pin")

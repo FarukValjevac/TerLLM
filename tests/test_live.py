@@ -17,7 +17,8 @@ from terllm.session import Session
 pytestmark = pytest.mark.live
 
 runner = CliRunner()
-FIRST = {provider: next(m for m in DEFAULT_PRIORITY if m.startswith(f"{provider}/")) for provider in ENV_VARS}
+# Each provider's default models in order: a test checks the provider, not whether one free model is busy right now.
+OF = {provider: [m for m in DEFAULT_PRIORITY if m.startswith(f"{provider}/")] for provider in ENV_VARS}
 QUESTION = "What number does answer.py assign to ANSWER? Reply with the number only."
 CTRL_D = "\x04"
 
@@ -79,7 +80,7 @@ def failed(result):
 
 @pytest.mark.parametrize("provider", list(ENV_VARS))
 def test_ask_is_answered_by_each_provider(home, keys, tmp_path, provider):
-    home(pin=FIRST[provider])
+    home(priority=OF[provider])
 
     result = runner.invoke(cli.app, ["ask", QUESTION])
 
@@ -89,18 +90,18 @@ def test_ask_is_answered_by_each_provider(home, keys, tmp_path, provider):
 
 
 def test_ask_fails_over_to_the_other_provider(home, keys, tmp_path):
-    home(priority=["gemini/no-such-model", FIRST["openrouter"]])
+    home(priority=["gemini/no-such-model", *OF["openrouter"]])
 
     result = runner.invoke(cli.app, ["ask", QUESTION])
 
     assert_no_key(keys, tmp_path, result)
     assert result.exit_code == 0, failed(result)
-    assert f"Using {FIRST['openrouter']}." in result.stderr
+    assert "Using openrouter/" in result.stderr
     assert "42" in result.stdout
 
 
 def test_session_applies_an_approved_edit(home, keys, tmp_path, monkeypatch):
-    home(priority=[FIRST["gemini"], FIRST["openrouter"]])
+    home(priority=list(DEFAULT_PRIORITY))
     monkeypatch.setattr(cli, "_is_terminal", lambda: True)
     asked = []
 
