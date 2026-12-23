@@ -5,7 +5,8 @@ only, on one thread per conversation, every key in it redacted before it is writ
 checkpoint the last answered turn left, so a turn that does not finish (Ctrl-C, no model available, no key) leaves
 nothing behind: neither its question nor a tool call without its result reaches the model again. The same file
 remembers each folder's last thread and the checkpoint its last answered turn left, so starting the session again in a
-folder continues that conversation. `/clear` starts a new thread, which becomes the folder's last.
+folder continues that conversation. `/clear` starts a new thread, which becomes the folder's last. A thread that is
+no folder's last is deleted when a session starts 30 days after its last checkpoint.
 
 The agent is built on the first turn and kept, so its `FreeTierFailover` serves the session. The checkpointer, the
 thread and the providers that refused their key belong to the session, not to the agent: `/model` builds the agent
@@ -34,6 +35,7 @@ each call that succeeded.
 import os
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
+from datetime import datetime, timedelta
 from difflib import unified_diff
 from functools import partial
 from pathlib import Path
@@ -68,6 +70,7 @@ AUTO = "auto"
 QUESTIONS = {"edit_file": "Apply?", "shell": "Run?"}
 MAX_SHOWN = 20
 MAX_SHOWN_CHARS = 200
+KEEP = timedelta(days=30)
 COMMANDS = {
     "/model": "pick a model to pin for this session; /model <id> pins it, /model auto goes back to failover",
     "/models": "the models your keys give access to",
@@ -153,9 +156,9 @@ def _redacted(data: bytes, known: set[str]) -> bytes:
     return ormsgpack.packb(walk(unpacked), option=ormsgpack.OPT_NON_STR_KEYS)
 
 
-def open_checkpointer(path: Path) -> Checkpointer:
+def open_checkpointer(path: Path, now: datetime) -> Checkpointer:
     """The checkpointer on the SQLite file `path`, created readable by the user only (0600, its folder 0700) before
-    SQLite opens it. The caller closes its `conn`."""
+    SQLite opens it, with the conversations pruned (`_prune`). The caller closes its `conn`."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
     os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
@@ -166,7 +169,33 @@ def open_checkpointer(path: Path) -> Checkpointer:
             "CREATE TABLE IF NOT EXISTS last_thread"
             " (folder TEXT PRIMARY KEY, thread_id TEXT NOT NULL, checkpoint_id TEXT)"
         )
-    return Checkpointer(connection)
+    checkpointer = Checkpointer(connection)
+    _prune(checkpointer, now)
+    return checkpointer
+
+
+def _prune(checkpointer: Checkpointer, now: datetime) -> None:
+    """Delete the threads that are no folder's last and whose newest checkpoint is older than `KEEP`, then vacuum the
+    file so their text does not stay on disk."""
+    with checkpointer.cursor(transaction=False) as cursor:
+        threads = [
+            row[0]
+            for row in cursor.execute(
+                "SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id NOT IN (SELECT thread_id FROM last_thread)"
+            )
+        ]
+    old = [
+        thread
+        for thread in threads
+        if (latest := checkpointer.get_tuple({"configurable": {"thread_id": thread}})) is not None
+        and datetime.fromisoformat(latest.checkpoint["ts"]) < now - KEEP
+    ]
+    if not old:
+        return
+    for thread in old:
+        checkpointer.delete_thread(thread)
+    checkpointer.conn.execute("VACUUM")
+    checkpointer.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
 class Session:

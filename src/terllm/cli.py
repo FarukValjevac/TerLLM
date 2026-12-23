@@ -67,7 +67,7 @@ def main(
         raise typer.Exit(1) from None
     state = State()
     root = Path.cwd()
-    checkpointer = open_checkpointer(database_path())
+    checkpointer = open_checkpointer(database_path(), _clock())
     with closing(checkpointer.conn), http_client() as client:
         catalog = load_catalog(client, _clock())
         build = partial(
