@@ -1010,3 +1010,24 @@ def test_the_keys_are_looked_up_once_per_answer_line_however_many_pieces_it_has(
 
     assert chat.printed == [*answer, BY_GEMINI]
     assert len(lookups) == 2 * (lines + 1)  # once per answer line and once for the marker, for each provider
+
+
+class FailsMidStream(FakeChatModel):
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        yield ChatGenerationChunk(message=AIMessageChunk("Partial answer "))
+        raise rate_limited()
+
+
+def test_failure_after_streaming_never_appends_a_second_model_answer(tmp_path):
+    chat = Chat(tmp_path, {OPENROUTER: ["Next reply."]}, models=(GEMINI, OPENROUTER))
+    chat.models[GEMINI] = FailsMidStream(messages=iter([]))
+
+    chat.type(f"First\r{CTRL_D}")
+
+    assert chat.printed == ["Partial answer ", f"{GEMINI}: rate limited until 09:02:00 UTC. Answer stopped."]
+    assert not chat.models[OPENROUTER].calls
+    assert chat.state.cooldown(GEMINI, NOW) is not None
+
+    chat.type(f"Next\r{CTRL_D}")
+    assert chat.printed[-2:] == ["Next reply.", BY_OPENROUTER]
+    assert conversation(chat.models[OPENROUTER].calls[0]) == [("HumanMessage", "Next")]

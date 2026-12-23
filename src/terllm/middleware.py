@@ -19,7 +19,8 @@ order that can take the request:
 - A model whose provider refused the key or the account, or has no key, is skipped for the rest of this run: its
   other models share that key. It gets no cooldown.
 
-On a failure the call is classified by `limits.classify_failure` and the next model is tried. A failure with a
+On a failure the call is classified by `limits.classify_failure` and the next model is tried unless the answer
+has begun streaming. After streaming begins, the failure is recorded and the turn stops. A failure with a
 cooldown time (rate limited, model gone, transient) is recorded in the state; nothing is predicted, a model only
 cools down after it failed. A request at fault skips that model for this request only.
 
@@ -75,9 +76,14 @@ from terllm.config import ModelId
 from terllm.keys import KeysError, redact
 from terllm.limits import TIMEOUT, Failure, FailureKind, classify_failure
 from terllm.state import State
+from terllm.streaming import active_stream
 
 WRITE_TODOS = "write_todos"
 TODO_MARKERS = {"pending": "[ ]", "in_progress": "[~]", "completed": "[x]"}
+
+
+class StreamInterrupted(Exception):
+    """An answer stopped after the model started streaming text."""
 
 
 class NoModelAvailable(Exception):
@@ -209,6 +215,8 @@ class FreeTierFailover(AgentMiddleware):
                 failure = classify_failure(200, headers, body, model.provider, self._clock())
                 assert failure  # a body with an error is always a failure
             skipped[model] = self._fail(model, failure)
+            if not summary and (progress := active_stream.get()) is not None and progress.started:
+                raise StreamInterrupted(redact(f"{model}: {skipped[model]}. Answer stopped.")) from None
         raise NoModelAvailable(redact(self._nothing_left(skipped)))
 
     def _next(

@@ -61,6 +61,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables.config import merge_configs
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StreamMode
@@ -70,6 +71,7 @@ from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.middleware import FreeTierFailover, PlanLines, SessionSummarization, SystemAsString, ToolCallLines
 from terllm.state import State
+from terllm.streaming import StreamProgress, active_stream
 from terllm.tools import change_tools, folder_tools
 
 MODEL_CALL_LIMIT = 15
@@ -218,14 +220,19 @@ def answer(
     run: RunnableConfig | None = config
     modes: list[StreamMode] = ["values", "messages"] if write else ["values"]
     messages, interrupts = [], ()
+    progress = StreamProgress() if write else None
+    marker = active_stream.set(progress)
     try:
         while True:
-            for part in agent.stream(request, run, stream_mode=modes, version="v2"):
+            stream_config = merge_configs(run, {"callbacks": [progress]}) if progress else run
+            for part in agent.stream(request, stream_config, stream_mode=modes, version="v2"):
                 if part["type"] == "values":
                     messages, interrupts = part["data"]["messages"], part["interrupts"]
                 elif write and part["type"] == "messages":
                     chunk, metadata = part["data"]
                     if metadata.get("langgraph_node") == "model" and isinstance(chunk, AIMessage) and chunk.text:
+                        assert progress
+                        progress.started = True
                         write(chunk.text)
             if not interrupts:
                 break
@@ -245,6 +252,8 @@ def answer(
             f"Stopped: the agent reached its limit of {error.run_limit} tool calls for one question. "
             "Ask something narrower."
         ) from None
+    finally:
+        active_stream.reset(marker)
     return next(message for message in reversed(messages) if isinstance(message, AIMessage)).text
 
 
