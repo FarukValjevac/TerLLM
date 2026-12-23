@@ -174,7 +174,7 @@ It installs from [PyPI](https://pypi.org/project/terllm/) on macOS and Linux wit
 uv tool install terllm
 ```
 
-Or with Homebrew, which installs a prebuilt bottle (macOS 15 or later on Apple silicon and Intel, Linux x86_64):
+Or with Homebrew, which installs a prebuilt bottle (macOS 15 or later on Apple silicon, Linux x86_64; on an Intel Mac use `uv tool install terllm`):
 
 ```sh
 brew install FarukValjevac/tap/terllm

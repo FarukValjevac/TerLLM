@@ -143,9 +143,9 @@ runs the tests and builds with `uv build`. The `pypi` environment then waits for
 publishes with PyPI trusted publishing: no token is stored anywhere. Next, `uvx terllm@<version> --version` must work
 on Linux and macOS; it retries for five minutes while PyPI's index catches up. Then `homebrew-formula` writes
 `Formula/terllm.rb` from the release on PyPI with freshly resolved resources. `homebrew-bottle` builds a bottle of it
-on macOS arm64, macOS Intel (both macOS 15) and Linux, `bottle-upload` attaches the bottles to the GitHub release, and
-`homebrew-bottle-merge` adds their `bottle do` block to the formula. `homebrew-pour` then installs that formula from
-the bottles on all three systems, failing if brew builds from source, and runs `brew test` and `terllm --version`.
+on macOS arm64 (macOS 15) and Linux (Homebrew has no Intel bottles for its dependencies), `bottle-upload`
+attaches the bottles to the GitHub release, and `homebrew-bottle-merge` adds their `bottle do` block to the formula. `homebrew-pour` then installs that formula from
+the bottles on both systems, failing if brew builds from source, and runs `brew test` and `terllm --version`.
 Last, `homebrew-publish` asks for the `pypi` approval once more and pushes the formula to
 [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap); only this job, which runs no package code, sees
 `PACKAGES_TOKEN`. If a run fails before publishing, fix it and run `release.yml` by hand on the tag (Actions, "Run
