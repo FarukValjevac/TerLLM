@@ -214,6 +214,7 @@ class Session:
                 answered=self._answered,
                 can_change=True,
             )
+        self._known = None  # an answer that ended with a line break leaves the last lookup cached
         try:
             answer(self._agent, text, self._config, partial(self._approve, prompt), self._stream)
         except BaseException:
@@ -299,7 +300,8 @@ class Session:
             self._known = None
 
     def _keys(self) -> set[str]:
-        """The known keys for the answer line being streamed, looked up when it starts."""
+        """The known keys for the answer line being streamed, looked up when it starts: a key stored while a line
+        streams is redacted from the next line on."""
         if self._known is None:
             self._known = known_keys()
         return self._known

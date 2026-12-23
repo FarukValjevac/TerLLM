@@ -1010,3 +1010,21 @@ def test_the_keys_are_looked_up_once_per_answer_line_however_many_pieces_it_has(
 
     assert chat.printed == [*answer, BY_GEMINI]
     assert len(lookups) == 2 * (lines + 1)  # once per answer line and once for the marker, for each provider
+
+
+def test_a_key_stored_between_answers_is_redacted_in_the_next_one(tmp_path, monkeypatch):
+    key = "probe-not-real-0123456789abcdefghij"
+    chat = Chat(tmp_path, {GEMINI: ["Paris.\n", f"Key {key} here."]})
+    answer = Session._answer
+
+    def store_the_key_before_the_second_answer(self, text, prompt):
+        if text == "Second":
+            monkeypatch.setenv("OPENROUTER_API_KEY", key)
+        answer(self, text, prompt)
+
+    monkeypatch.setattr(Session, "_answer", store_the_key_before_the_second_answer)
+
+    chat.type(f"First\rSecond\r{CTRL_D}")
+
+    assert "Key [REDACTED] here." in chat.printed
+    assert key not in chat.out.getvalue()
