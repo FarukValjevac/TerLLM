@@ -37,6 +37,7 @@ KEYCHAIN_KEY = "keychain-key-not-real"
 ENV_KEY = "env-key-not-real"
 TYPED_KEY = "typed-key-not-real"
 FAKE_KEYS = (KEYCHAIN_KEY, ENV_KEY, TYPED_KEY)
+OPENED = datetime(2026, 12, 16, 9, tzinfo=UTC)
 
 # Command path -> invocations (arguments, stdin) that cover its success and error paths.
 INVOCATIONS = {
@@ -163,7 +164,7 @@ def test_the_stored_conversation_never_holds_a_key(memory_keyring, monkeypatch, 
         ToolMessage(f"OPENROUTER_API_KEY={ENV_KEY}", tool_call_id="call-read"),
         AIMessage(f"Send Authorization: Bearer {TYPED_KEY}"),
     ]
-    checkpointer = open_checkpointer(tmp_path / "sessions.sqlite")
+    checkpointer = open_checkpointer(tmp_path / "sessions.sqlite", OPENED)
     config = {"configurable": {"thread_id": "1", "checkpoint_ns": ""}}
     checkpoint = empty_checkpoint()
     checkpoint["channel_values"] = {"messages": messages}
@@ -171,7 +172,7 @@ def test_the_stored_conversation_never_holds_a_key(memory_keyring, monkeypatch, 
     saved = checkpointer.put(config, checkpoint, {}, {})
     checkpointer.put_writes(saved, [("messages", messages)], "task-1")
     checkpointer.conn.close()
-    checkpointer = open_checkpointer(tmp_path / "sessions.sqlite")
+    checkpointer = open_checkpointer(tmp_path / "sessions.sqlite", OPENED)
     stored = checkpointer.get_tuple(saved)
     checkpointer.conn.close()
 

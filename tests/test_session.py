@@ -104,7 +104,7 @@ class Chat:
         self.out = io.StringIO()
         self.root = root or tmp_path
         self.state = State(tmp_path / "state.json")
-        self.checkpointer = open_checkpointer(tmp_path / "sessions.sqlite")
+        self.checkpointer = open_checkpointer(tmp_path / "sessions.sqlite", NOW)
         weakref.finalize(self, self.checkpointer.conn.close)
         self.session = Session(
             list(models),
@@ -482,10 +482,10 @@ def test_a_short_key_is_redacted_in_the_text_only_so_the_stored_messages_load_as
     monkeypatch.setenv("GEMINI_API_KEY", "core")
     checkpoint = empty_checkpoint()
     checkpoint["channel_values"] = {"messages": [HumanMessage("core", additional_kwargs={"core": 1})]}
-    writer = open_checkpointer(tmp_path / "sessions.sqlite")
+    writer = open_checkpointer(tmp_path / "sessions.sqlite", NOW)
     saved = writer.put({"configurable": {"thread_id": "1", "checkpoint_ns": ""}}, checkpoint, {}, {})
     writer.conn.close()
-    reader = open_checkpointer(tmp_path / "sessions.sqlite")
+    reader = open_checkpointer(tmp_path / "sessions.sqlite", NOW)
 
     stored = reader.get_tuple(saved)
 
@@ -542,6 +542,39 @@ def test_starting_again_after_a_cancelled_turn_leaves_it_out(tmp_path, answered_
     assert conversation(chat.models[GEMINI].calls[-1]) == [*earlier, ("HumanMessage", "How are you?")]
 
 
+def save_thread(checkpointer, thread, said, age, last_in=None):
+    """A thread whose newest checkpoint holds `said` and was written `age` before `NOW`, the last of folder
+    `last_in` if given."""
+    checkpoint = empty_checkpoint()
+    checkpoint["ts"] = (NOW - age).isoformat()
+    checkpoint["channel_values"] = {"messages": [HumanMessage(said)]}
+    saved = checkpointer.put({"configurable": {"thread_id": thread, "checkpoint_ns": ""}}, checkpoint, {}, {})
+    checkpointer.put_writes(saved, [("messages", [HumanMessage(said)])], "task-1")
+    if last_in:
+        with checkpointer.conn as connection:
+            connection.execute("INSERT INTO last_thread VALUES (?, ?, NULL)", (last_in, thread))
+
+
+def test_threads_no_folder_goes_on_with_are_deleted_at_start_after_30_days_and_their_text_is_gone(tmp_path):
+    path = tmp_path / "sessions.sqlite"
+    writer = open_checkpointer(path, NOW)
+    save_thread(writer, "cleared-old", "forgotten-question " * 1000, timedelta(days=30, seconds=1))
+    save_thread(writer, "cleared-recent", "recent-question", timedelta(days=29))
+    save_thread(writer, "last-old", "last-question", timedelta(days=400), last_in=str(tmp_path))
+    writer.conn.close()
+
+    checkpointer = open_checkpointer(path, NOW)
+
+    threads = {row[0] for row in checkpointer.conn.execute("SELECT thread_id FROM checkpoints")}
+    writes = {row[0] for row in checkpointer.conn.execute("SELECT thread_id FROM writes")}
+    stored = b"".join(file.read_bytes() for file in tmp_path.glob("sessions.sqlite*"))
+    checkpointer.conn.close()
+    assert threads == writes == {"cleared-recent", "last-old"}
+    assert b"forgotten-question" not in stored
+    assert b"recent-question" in stored
+    assert b"last-question" in stored
+
+
 def test_the_database_is_readable_by_the_user_only_from_its_creation(tmp_path, monkeypatch):
     path = tmp_path / "data" / "sessions.sqlite"
     modes = []
@@ -553,7 +586,7 @@ def test_the_database_is_readable_by_the_user_only_from_its_creation(tmp_path, m
 
     monkeypatch.setattr(sqlite3, "connect", connect_noting_the_mode)
 
-    open_checkpointer(path).conn.close()
+    open_checkpointer(path, NOW).conn.close()
 
     assert [stat.S_IMODE(mode) for mode in modes] == [0o600]
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
