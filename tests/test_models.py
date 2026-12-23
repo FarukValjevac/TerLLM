@@ -1,14 +1,19 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx2
 import openai
 import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_openai import ChatOpenAI
+from langgraph.checkpoint.base import empty_checkpoint
 
 from terllm import models
 from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.models import BASE_URLS, TIMEOUT, ListError, chat_model, list_models
+from terllm.session import open_checkpointer
 
 GEMINI_KEY = "gemini-key-not-real"
 OPENROUTER_KEY = "openrouter-key-not-real"
@@ -97,6 +102,86 @@ def test_an_error_on_a_choice_of_a_200_returns_a_message_with_finish_reason_erro
     assert message.response_metadata["finish_reason"] == "error"
     assert message.response_metadata["headers"]["x-ratelimit-remaining"] == "9"
     assert "Provider disconnected" not in str(message.response_metadata)
+
+
+SIGNATURE = "CiQBjz1rX0dHvGQ+/Uv8tn4rK1yXy2bJ3Q=="
+GLOB = {"id": "call-1", "type": "function", "function": {"name": "glob_search", "arguments": '{"pattern": "*.py"}'}}
+SIGNED_GLOB = {**GLOB, "extra_content": {"google": {"thought_signature": SIGNATURE}}}
+
+
+def calling_glob():
+    body = completion(content=None, finish_reason="tool_calls")
+    body["choices"][0]["message"]["tool_calls"] = [SIGNED_GLOB]
+    return httpx2.Response(200, json=body)
+
+
+def follow_up(model, call, server):
+    """Sends the conversation after `call` ran; returns the `tool_calls` of each message sent."""
+    messages = [HumanMessage("Find the Python files."), call, ToolMessage("a.py", tool_call_id="call-1")]
+    chat_model(model, server.client).invoke(messages)
+    return [message.get("tool_calls") for message in json.loads(server.requests[-1].content)["messages"]]
+
+
+def test_a_gemini_tool_call_sends_its_thought_signature_back_on_the_same_call(serve):
+    server = serve(calling_glob(), httpx2.Response(200, json=completion()))
+
+    call = chat_model(GEMINI, server.client).invoke("Find the Python files.")
+
+    assert call.tool_calls[0]["name"] == "glob_search"
+    assert follow_up(GEMINI, call, server) == [None, [SIGNED_GLOB], None]
+
+
+def test_a_streamed_gemini_tool_call_sends_its_thought_signature_back(serve):
+    deltas = [({"role": "assistant", "content": None, "tool_calls": [{"index": 0, **SIGNED_GLOB}]}, None)]
+    deltas.append(({"content": ""}, "tool_calls"))
+    events = [
+        {
+            "id": "gen-1",
+            "object": "chat.completion.chunk",
+            "created": 1_800_000_000,
+            "model": GEMINI.model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+        }
+        for delta, finish_reason in deltas
+    ]
+    body = "".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n"
+    stream = httpx2.Response(200, text=body, headers={"content-type": "text/event-stream"})
+    server = serve(stream, httpx2.Response(200, json=completion()))
+
+    chunks = list(chat_model(GEMINI, server.client).stream("Find the Python files."))
+    merged = chunks[0]
+    for chunk in chunks[1:]:
+        merged += chunk
+    call = AIMessage("", tool_calls=merged.tool_calls, additional_kwargs=merged.additional_kwargs)
+
+    assert follow_up(GEMINI, call, server) == [None, [SIGNED_GLOB], None]
+
+
+def test_a_stored_gemini_tool_call_keeps_its_thought_signature(serve, tmp_path):
+    server = serve(calling_glob(), httpx2.Response(200, json=completion()))
+    checkpoint = empty_checkpoint()
+    checkpoint["channel_values"] = {"messages": [chat_model(GEMINI, server.client).invoke("Find the Python files.")]}
+    now = datetime(2026, 12, 16, 9, tzinfo=UTC)
+    writer = open_checkpointer(tmp_path / "sessions.sqlite", now)
+    saved = writer.put({"configurable": {"thread_id": "1", "checkpoint_ns": ""}}, checkpoint, {}, {})
+    writer.conn.close()
+    reader = open_checkpointer(tmp_path / "sessions.sqlite", now)
+    stored = reader.get_tuple(saved)
+    reader.conn.close()
+
+    assert stored is not None
+    [call] = stored.checkpoint["channel_values"]["messages"]
+    assert follow_up(GEMINI, call, server) == [None, [SIGNED_GLOB], None]
+
+
+@pytest.mark.parametrize("caller", [OPENROUTER, GEMINI])
+def test_openrouter_neither_keeps_nor_sends_a_thought_signature(serve, caller):
+    server = serve(calling_glob(), httpx2.Response(200, json=completion()))
+
+    call = chat_model(caller, server.client).invoke("Find the Python files.")
+
+    assert type(chat_model(OPENROUTER)) is ChatOpenAI
+    assert follow_up(OPENROUTER, call, server) == [None, [GLOB], None]
 
 
 def test_a_timeout_raises_once_and_is_not_retried(serve):
