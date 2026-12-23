@@ -212,7 +212,8 @@ def answer(
     calls as it arrives, the text of a turn that goes on to call tools too; not the summaries of older turns, which
     run in another node. An agent built with `can_change` stops before every change: `approve` gets the calls of that
     model turn, in order, and returns a yes or no for each, and the run goes on until it answers. Raises
-    `NoModelAvailable` when no model can answer and `CallLimitReached` when the agent stops at a call limit.
+    `NoModelAvailable` when no model can answer, `AnswerStopped` when a model fails after its text was written and
+    `CallLimitReached` when the agent stops at a call limit.
     """
     request: dict | Command = {"messages": [HumanMessage(prompt)]}
     run: RunnableConfig | None = config

@@ -6,7 +6,7 @@ from itertools import count
 import httpx2
 import openai
 import pytest
-from conftest import FakeChatModel
+from conftest import Cut, FakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -15,7 +15,7 @@ from terllm import agent
 from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
-from terllm.middleware import NoModelAvailable
+from terllm.middleware import AnswerStopped, NoModelAvailable
 from terllm.models import chat_model
 from terllm.state import State
 
@@ -630,3 +630,43 @@ def test_a_streamed_error_inside_http_200_fails_over(tmp_path, memory_keyring, s
     assert agent.answer(built, "Hi", write=pieces.append) == "Hello there."
     assert pieces == ["Hello ", "there."]
     assert state.cooldown(OPENROUTER, NOW) is not None
+
+
+def test_a_streamed_answer_that_fails_after_its_first_chunk_is_not_tried_on_another_model(
+    tmp_path, memory_keyring, serve
+):
+    memory_keyring.set_password("terllm", "gemini", "gemini-key-not-real")
+    memory_keyring.set_password("terllm", "openrouter", "openrouter-key-not-real")
+    error = {"error": {"code": 429, "message": "Rate limit exceeded: free-models-per-day"}}
+    server = serve(sse(delta(OPENROUTER, "Hello "), error), sse(delta(GEMINI, "Another answer.", "stop")))
+    root = tmp_path / "project"
+    root.mkdir()
+    state = State(tmp_path / "state.json")
+    built = agent.build_agent(
+        [OPENROUTER, GEMINI],
+        lambda model_id: chat_model(model_id, server.client),
+        state,
+        Catalog({}),
+        lambda: NOW,
+        lambda notice: None,
+        root,
+    )
+    pieces = []
+
+    with pytest.raises(AnswerStopped, match=f"^{re.escape(str(OPENROUTER))}: rate limited until .*ask again"):
+        agent.answer(built, "Hi", write=pieces.append)
+    assert pieces == ["Hello "]
+    assert len(server.requests) == 1
+    assert state.cooldown(OPENROUTER, NOW) is not None
+
+
+def test_ask_fails_over_from_a_model_that_would_have_failed_mid_stream(tmp_path):
+    models = {
+        GEMINI: FakeChatModel(messages=iter([Cut("Half an", rate_limited())])),
+        OPENROUTER: FakeChatModel(messages=iter(["Whole answer."])),
+    }
+
+    answer, notices = ask(tmp_path, models.__getitem__)
+
+    assert answer == "Whole answer."
+    assert notices == [f"{GEMINI}: rate limited until 09:02:00 UTC. Using {OPENROUTER}."]

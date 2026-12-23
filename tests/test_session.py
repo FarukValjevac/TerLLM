@@ -7,7 +7,7 @@ import httpx2
 import openai
 import platformdirs
 import pytest
-from conftest import FakeChatModel
+from conftest import Cut, FakeChatModel
 from langchain.agents.middleware import TodoListMiddleware
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolCall, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
@@ -188,6 +188,31 @@ def test_failover_notices_are_printed_on_their_own_lines_before_the_answer(tmp_p
         "From OpenRouter.",
         BY_OPENROUTER,
     ]
+
+
+def test_a_model_failing_mid_answer_is_not_replaced_and_the_next_question_works(tmp_path):
+    replies = {GEMINI: [Cut("Half an", rate_limited())], OPENROUTER: ["From OpenRouter."]}
+    chat = Chat(tmp_path, replies, models=(GEMINI, OPENROUTER))
+
+    chat.type(f"Hi\rAgain\r{CTRL_D}")
+
+    assert chat.printed == [
+        "Half an",
+        f"{GEMINI}: rate limited until 09:02:00 UTC. The answer stopped there: ask again.",
+        "From OpenRouter.",
+        BY_OPENROUTER,
+    ]
+    assert chat.state.cooldown(GEMINI, NOW) is not None
+    [only] = chat.models[OPENROUTER].calls
+    assert conversation(only) == [("HumanMessage", "Again")]
+
+
+def test_the_notice_of_a_model_failing_mid_answer_is_dimmed(tmp_path):
+    chat = Chat(tmp_path, {GEMINI: [Cut("Half an", rate_limited())]}, terminal=True)
+
+    chat.type(f"Hi\r{CTRL_D}")
+
+    assert f"\x1b[0;90m{GEMINI}: rate limited until 09:02:00 UTC. The answer stopped there" in chat.out.getvalue()
 
 
 def test_the_toolbar_shows_auto_and_after_a_failover_the_model_that_answered(tmp_path):
@@ -876,6 +901,25 @@ def test_failed_summary_preserves_history_for_normal_failover(tmp_path):
     # Failed compaction must not turn the old history into a fabricated summary.
     state = chat.session._agent.get_state(chat.session._config).values
     assert any(message.text == old for message in state["messages"])
+
+
+def test_a_summary_failing_mid_stream_still_fails_over(tmp_path):
+    old = "old detail " * 850
+    chat = Chat(
+        tmp_path,
+        {
+            GEMINI: [old, Cut("Summary: half", rate_limited())],
+            OPENROUTER: ["Summary: important earlier detail.", "Fallback answer."],
+        },
+        models=(GEMINI, OPENROUTER),
+        catalog=small_context(),
+    )
+
+    chat.type(f"First question.\rSecond question.\r{CTRL_D}")
+
+    assert "Summarised older conversation turns." in chat.printed
+    assert chat.printed[-2:] == ["Fallback answer.", BY_OPENROUTER]
+    assert "Summary" not in chat.out.getvalue()
 
 
 def test_compaction_keeps_the_entire_parallel_tool_exchange(tmp_path):

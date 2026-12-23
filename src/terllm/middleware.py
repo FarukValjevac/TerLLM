@@ -31,6 +31,11 @@ subclass, such as langchain-openai's for `server_error`) whose body is one (Open
 200), and an answer whose `finish_reason` is `"error"` (OpenRouter's error on a choice).
 Any other exception is a bug and propagates.
 
+A call that fails after it streamed text (a session's answer) is not tried on another model, which would write a
+second, different answer after it: the failure is kept as any other, and `AnswerStopped` says which model stopped
+and why. A summary's text is never shown, so it fails over as usual. The callback handler that notes the streamed
+text is added to the model call through a configure hook, so no model is changed for it.
+
 Every attempt is counted with `State.record_request`. The state is only an optimisation: when it cannot be written
 (`OSError`), the user is told once and the run goes on without it.
 
@@ -50,7 +55,9 @@ and the clock. Only the sync `wrap_model_call` exists: the CLI runs the agent sy
 """
 
 from collections.abc import Callable, Sequence
+from contextvars import ContextVar
 from datetime import datetime
+from typing import Any
 
 import openai
 from langchain.agents.middleware import (
@@ -62,10 +69,12 @@ from langchain.agents.middleware import (
     ToolCallRequest,
 )
 from langchain.agents.middleware.todo import Todo, WriteTodosInput
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately, get_buffer_string
+from langchain_core.tracers.context import register_configure_hook
 from langgraph.runtime import Runtime
 from langgraph.types import Command
 from pydantic import ValidationError
@@ -82,6 +91,25 @@ TODO_MARKERS = {"pending": "[ ]", "in_progress": "[~]", "completed": "[x]"}
 
 class NoModelAvailable(Exception):
     """No model in the list can take the request; the message says when one will, or what to fix."""
+
+
+class AnswerStopped(Exception):
+    """A model failed after its answer had started streaming; the message says which model and why."""
+
+
+class _Streamed(BaseCallbackHandler):
+    """Notes whether the model call it watches has streamed any text."""
+
+    def __init__(self) -> None:
+        self.text = False
+
+    def on_llm_new_token(self, token: str | list[str | dict[str, Any]], **kwargs: Any) -> None:
+        self.text = self.text or bool(token)
+
+
+_streamed: ContextVar[_Streamed | None] = ContextVar("terllm_streamed", default=None)
+# Every model call made while `_streamed` is set reports its tokens to that handler.
+register_configure_hook(_streamed, inheritable=True)
 
 
 def _when(until: datetime, is_estimate: bool, now: datetime) -> str:
@@ -115,6 +143,17 @@ def _failure(error: Exception, provider: str, now: datetime) -> Failure | None:
     if isinstance(error, openai.APIError) and isinstance(error.body, dict):
         return classify_failure(200, {}, {"error": error.body}, provider, now)
     return None
+
+
+def _watched(
+    handler: Callable[[ModelRequest], ModelResponse], request: ModelRequest, streamed: _Streamed | None
+) -> ModelResponse:
+    """The model call, with `streamed` noting whether it streamed text."""
+    watching = _streamed.set(streamed)
+    try:
+        return handler(request)
+    finally:
+        _streamed.reset(watching)
 
 
 def _error_answer(response: ModelResponse) -> AIMessage | None:
@@ -192,8 +231,9 @@ class FreeTierFailover(AgentMiddleware):
                 skipped[model] = self._refused[model.provider] = str(error)
                 continue
             self._record(lambda model=model: self._state.record_request(model, self._clock()))
+            streamed = _Streamed()
             try:
-                response = handler(request.override(model=chat_model))
+                response = _watched(handler, request.override(model=chat_model), None if summary else streamed)
             except Exception as error:
                 failure = _failure(error, model.provider, self._clock())
                 if failure is None:
@@ -209,6 +249,9 @@ class FreeTierFailover(AgentMiddleware):
                 failure = classify_failure(200, headers, body, model.provider, self._clock())
                 assert failure  # a body with an error is always a failure
             skipped[model] = self._fail(model, failure)
+            if streamed.text:
+                # Another model would print a second, different answer after the text already shown.
+                raise AnswerStopped(redact(f"{model}: {skipped[model]}. The answer stopped there: ask again."))
         raise NoModelAvailable(redact(self._nothing_left(skipped)))
 
     def _next(

@@ -71,7 +71,7 @@ product being built together.
 - **"Strongest" means first in the user's list.** TerLLM ships a default order; ranking by measured quality needs
   evals and comes later.
 - **`ask` does not stream.** It waits for the whole answer, so failover never happens halfway through it. The
-  session streams its answers.
+  session streams its answers; a model that fails after its first chunk is not replaced, the answer stops there.
 - **Free tiers only.** Gemini (AI Studio) and OpenRouter `:free` models. Paid keys as a fallback come later.
 - **Privacy is visible.** Adding a Gemini key prints a warning that the free tier may use prompts for training.
 - **Agent instructions state a goal and rules, never a step-by-step script.** If steps must happen in a fixed order,
