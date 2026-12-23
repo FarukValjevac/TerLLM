@@ -1,7 +1,7 @@
 """No command may write a key to stdout, stderr, an exception or a file it writes.
 
 Covered today: every command: the session (`terllm` alone), `key set`, `key remove`, `ask`, `status`, `models` and
-`serve`, whose responses are scanned too. A
+`serve`, whose responses are scanned too, and the session's stored conversation. A
 new command joins with one row in INVOCATIONS: a command missing from it fails
 `test_every_command_is_in_the_leak_table`. The config, state and cache folders all point at one temporary folder, and
 every file in it is scanned. The session runs as on a terminal, its row's stdin typed into its prompt. Every HTTP
@@ -19,6 +19,8 @@ import httpx2
 import platformdirs
 import pytest
 import typer
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.checkpoint.base import empty_checkpoint
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
@@ -28,6 +30,7 @@ from typer.testing import CliRunner
 from terllm import cli, keys
 from terllm.config import ModelId
 from terllm.limits import Failure, FailureKind
+from terllm.session import open_checkpointer
 from terllm.state import State
 
 KEYCHAIN_KEY = "keychain-key-not-real"
@@ -150,6 +153,36 @@ def test_the_state_file_never_holds_a_key(user_dir):
     assert state.path.exists()
     for key in FAKE_KEYS:
         assert key not in _files(user_dir)
+
+
+def test_the_stored_conversation_never_holds_a_key(memory_keyring, monkeypatch, tmp_path):
+    memory_keyring.set_password("terllm", "gemini", KEYCHAIN_KEY)
+    monkeypatch.setenv("OPENROUTER_API_KEY", ENV_KEY)
+    messages = [
+        HumanMessage(f"Is {KEYCHAIN_KEY} valid?"),
+        ToolMessage(f"OPENROUTER_API_KEY={ENV_KEY}", tool_call_id="call-read"),
+        AIMessage(f"Send Authorization: Bearer {TYPED_KEY}"),
+    ]
+    checkpointer = open_checkpointer(tmp_path / "sessions.sqlite")
+    config = {"configurable": {"thread_id": "1", "checkpoint_ns": ""}}
+    checkpoint = empty_checkpoint()
+    checkpoint["channel_values"] = {"messages": messages}
+
+    saved = checkpointer.put(config, checkpoint, {}, {})
+    checkpointer.put_writes(saved, [("messages", messages)], "task-1")
+    checkpointer.conn.close()
+    checkpointer = open_checkpointer(tmp_path / "sessions.sqlite")
+    stored = checkpointer.get_tuple(saved)
+    checkpointer.conn.close()
+
+    assert stored is not None
+    files = b"".join(path.read_bytes() for path in tmp_path.glob("sessions.sqlite*"))
+    for key in FAKE_KEYS:
+        assert key.encode() not in files
+    redacted = ["Is [REDACTED] valid?", "OPENROUTER_API_KEY=[REDACTED]", "Send Authorization: Bearer [REDACTED]"]
+    assert [message.text for message in stored.checkpoint["channel_values"]["messages"]] == redacted
+    [(_, channel, written)] = stored.pending_writes or []
+    assert (channel, [message.text for message in written]) == ("messages", redacted)
 
 
 def test_an_unexpected_error_prints_no_key(memory_keyring, monkeypatch, capsys):

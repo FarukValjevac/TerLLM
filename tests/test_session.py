@@ -15,6 +15,7 @@ from langchain.agents.middleware import TodoListMiddleware
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolCall, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.outputs import ChatGenerationChunk
+from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.runtime import Runtime
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import create_app_session
@@ -434,6 +435,65 @@ def test_starting_again_in_the_same_folder_continues_the_conversation(tmp_path):
         ("AIMessage", "Paris."),
         ("HumanMessage", "How many people live there?"),
     ]
+
+
+def test_a_key_is_stored_redacted_and_the_resumed_conversation_shows_redacted(tmp_path, monkeypatch):
+    key = "gemini-key-not-real"
+    monkeypatch.setenv("GEMINI_API_KEY", key)
+    (tmp_path / "settings.ini").write_text(f"GEMINI_API_KEY={key}\n")
+    replies = [calling("read_file", path="settings.ini"), f"The key is {key}."]
+    Chat(tmp_path, {GEMINI: replies}).type(f"Is {key} in settings.ini?\r{CTRL_D}")
+    stored = b"".join(path.read_bytes() for path in tmp_path.glob("sessions.sqlite*"))
+    chat = Chat(tmp_path, {GEMINI: ["Yes."]})
+
+    chat.type(f"Sure?\r{CTRL_D}")
+
+    assert key.encode() not in stored
+    assert conversation(chat.models[GEMINI].calls[-1]) == [
+        ("HumanMessage", "Is [REDACTED] in settings.ini?"),
+        ("AIMessage", ""),
+        ("ToolMessage", "     1\tGEMINI_API_KEY=[REDACTED]"),
+        ("AIMessage", "The key is [REDACTED]."),
+        ("HumanMessage", "Sure?"),
+    ]
+
+
+def test_an_approved_change_runs_with_the_key_it_was_shown_with_and_stores_it_redacted(tmp_path, monkeypatch):
+    key = "gemini-key-not-real"
+    monkeypatch.setenv("GEMINI_API_KEY", key)
+    (tmp_path / "settings.ini").write_text(f"KEY={key}\nDEBUG=0\n")
+    edit = ToolCall(
+        name="edit_file",
+        args={"path": "settings.ini", "old": f"KEY={key}\nDEBUG=0", "new": f"KEY={key}\nDEBUG=1"},
+        id="call-edit",
+    )
+    shell = ToolCall(name="shell", args={"command": f"echo {key} > copy.ini"}, id="call-shell")
+    replies = [AIMessage("", tool_calls=[edit]), AIMessage("", tool_calls=[shell]), "Done."]
+    chat = Chat(tmp_path, {GEMINI: replies})
+
+    chat.type(f"Turn debug on and copy the key.\ry\ry\r{CTRL_D}")
+
+    assert (tmp_path / "settings.ini").read_text() == f"KEY={key}\nDEBUG=1\n"
+    assert (tmp_path / "copy.ini").read_text() == f"{key}\n"
+    assert key.encode() not in b"".join(path.read_bytes() for path in tmp_path.glob("sessions.sqlite*"))
+
+
+def test_a_short_key_is_redacted_in_the_text_only_so_the_stored_messages_load_as_messages(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "core")
+    checkpoint = empty_checkpoint()
+    checkpoint["channel_values"] = {"messages": [HumanMessage("core", additional_kwargs={"core": 1})]}
+    writer = open_checkpointer(tmp_path / "sessions.sqlite")
+    saved = writer.put({"configurable": {"thread_id": "1", "checkpoint_ns": ""}}, checkpoint, {}, {})
+    writer.conn.close()
+    reader = open_checkpointer(tmp_path / "sessions.sqlite")
+
+    stored = reader.get_tuple(saved)
+
+    reader.conn.close()
+
+    assert stored is not None
+    [message] = stored.checkpoint["channel_values"]["messages"]
+    assert message == HumanMessage("[REDACTED]", additional_kwargs={"core": 1})
 
 
 def test_another_folder_gets_its_own_conversation(tmp_path):
@@ -1142,7 +1202,9 @@ def test_the_keys_are_looked_up_once_per_answer_line_however_many_pieces_it_has(
     chat.type(f"Hi\r{CTRL_D}")
 
     assert chat.printed == [*answer, BY_GEMINI]
-    assert len(lookups) == 2 * (lines + 1)  # once per answer line and once for the marker, for each provider
+    # For each provider: once per answer line and once for the marker, once when the conversation is opened and once
+    # per answer for what is stored.
+    assert len(lookups) == 2 * (lines + 1 + 2)
 
 
 def test_a_key_stored_between_answers_is_redacted_in_the_next_one(tmp_path, monkeypatch):

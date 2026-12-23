@@ -1,11 +1,11 @@
 """The interactive session: one conversation with the agent, until the user leaves with Ctrl-D or `/exit`.
 
 The conversation is kept by LangGraph's `SqliteSaver` in one SQLite file in TerLLM's data folder, readable by the user
-only, on one thread per conversation. Each turn starts from the checkpoint the last answered turn left, so a turn that
-does not finish (Ctrl-C, no model available, no key) leaves nothing behind: neither its question nor a tool call
-without its result reaches the model again. The same file remembers each folder's last thread and the checkpoint its
-last answered turn left, so starting the session again in a folder continues that conversation. `/clear` starts a new
-thread, which becomes the folder's last.
+only, on one thread per conversation, every key in it redacted before it is written. Each turn starts from the
+checkpoint the last answered turn left, so a turn that does not finish (Ctrl-C, no model available, no key) leaves
+nothing behind: neither its question nor a tool call without its result reaches the model again. The same file
+remembers each folder's last thread and the checkpoint its last answered turn left, so starting the session again in a
+folder continues that conversation. `/clear` starts a new thread, which becomes the folder's last.
 
 The agent is built on the first turn and kept, so its `FreeTierFailover` serves the session. The checkpointer, the
 thread and the providers that refused their key belong to the session, not to the agent: `/model` builds the agent
@@ -37,11 +37,16 @@ from collections.abc import Callable, Iterable, Sequence
 from difflib import unified_diff
 from functools import partial
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
+import ormsgpack
 import platformdirs
 from langchain.agents.middleware.human_in_the_loop import ActionRequest
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import ChannelVersions, Checkpoint, CheckpointMetadata, CheckpointTuple
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import EXT_DELTA_SNAPSHOT, EXT_NUMPY_ARRAY, JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph.state import CompiledStateGraph
 from prompt_toolkit import PromptSession, print_formatted_text
@@ -53,7 +58,7 @@ from prompt_toolkit.output import Output
 from terllm import report
 from terllm.agent import CallLimitReached, answer
 from terllm.config import ModelId
-from terllm.keys import KeysError, known_keys, shown
+from terllm.keys import KeysError, known_keys, redact, shown
 from terllm.middleware import AnswerStopped, NoModelAvailable
 from terllm.state import ModelStatus
 
@@ -77,7 +82,78 @@ def database_path() -> Path:
     return platformdirs.user_data_path("terllm") / "sessions.sqlite"
 
 
-def open_checkpointer(path: Path) -> SqliteSaver:
+class Checkpointer(SqliteSaver):
+    """A `SqliteSaver` that writes every key redacted and reads back what this process wrote unredacted, so an approved
+    call runs with the arguments that were shown. A restart resumes a last answered turn only, never a pending call,
+    so the redacted file is all it needs. The keys redacted are the ones `look_up_keys` last found."""
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._redacting = _Redacting()
+        super().__init__(connection, serde=self._redacting)
+        # shortcut: keeps every checkpoint of the process; keep only each thread's latest if long sessions grow large.
+        self._memory = InMemorySaver()
+        self.look_up_keys()
+
+    def look_up_keys(self) -> None:
+        self._redacting.known = known_keys()
+
+    def put(
+        self,
+        config: RunnableConfig,
+        checkpoint: Checkpoint,
+        metadata: CheckpointMetadata,
+        new_versions: ChannelVersions,
+    ) -> RunnableConfig:
+        self._memory.put(config, checkpoint, metadata, new_versions)
+        return super().put(config, checkpoint, metadata, new_versions)
+
+    def put_writes(
+        self, config: RunnableConfig, writes: Sequence[tuple[str, Any]], task_id: str, task_path: str = ""
+    ) -> None:
+        self._memory.put_writes(config, writes, task_id, task_path)
+        super().put_writes(config, writes, task_id, task_path)
+
+    def get_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
+        return self._memory.get_tuple(config) or super().get_tuple(config)
+
+
+class _Redacting(JsonPlusSerializer):
+    """LangGraph's serializer, with `keys.redact` run over every string value it stores."""
+
+    known: set[str]
+
+    def dumps_typed(self, obj: object) -> tuple[str, bytes]:
+        kind, data = super().dumps_typed(obj)
+        # shortcut: bytes values are stored as they are; nothing TerLLM keeps in the conversation is bytes.
+        return kind, _redacted(data, self.known) if kind == "msgpack" else data
+
+
+def _redacted(data: bytes, known: set[str]) -> bytes:
+    """The msgpack `data` with every string value redacted. Objects are extensions holding msgpack of their own; the
+    module, class and method names in them, and the map keys, stay as they are, so the conversation still loads."""
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, str):
+            return redact(value, known)
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        if isinstance(value, dict):
+            return {key: walk(item) for key, item in value.items()}
+        return value
+
+    def extension(code: int, inner: bytes) -> ormsgpack.Ext:
+        value = ormsgpack.unpackb(inner, ext_hook=extension, option=ormsgpack.OPT_NON_STR_KEYS)
+        if code == EXT_DELTA_SNAPSHOT:
+            value = walk(value)
+        elif code < EXT_NUMPY_ARRAY:  # (module, name, value[, method])
+            value[2] = walk(value[2])
+        return ormsgpack.Ext(code, ormsgpack.packb(value, option=ormsgpack.OPT_NON_STR_KEYS))
+
+    unpacked = ormsgpack.unpackb(data, ext_hook=extension, option=ormsgpack.OPT_NON_STR_KEYS)
+    return ormsgpack.packb(walk(unpacked), option=ormsgpack.OPT_NON_STR_KEYS)
+
+
+def open_checkpointer(path: Path) -> Checkpointer:
     """The checkpointer on the SQLite file `path`, created readable by the user only (0600, its folder 0700) before
     SQLite opens it. The caller closes its `conn`."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -90,7 +166,7 @@ def open_checkpointer(path: Path) -> SqliteSaver:
             "CREATE TABLE IF NOT EXISTS last_thread"
             " (folder TEXT PRIMARY KEY, thread_id TEXT NOT NULL, checkpoint_id TEXT)"
         )
-    return SqliteSaver(connection)
+    return Checkpointer(connection)
 
 
 class Session:
@@ -111,7 +187,7 @@ class Session:
         statuses: Callable[[list[ModelId]], list[ModelStatus]],
         providers: Callable[[Callable[[str], None]], list[dict]],
         root: Path,
-        checkpointer: SqliteSaver,
+        checkpointer: Checkpointer,
     ) -> None:
         self._priority = list(models)
         self._pinned: ModelId | None = None
@@ -242,6 +318,7 @@ class Session:
                 can_change=True,
             )
         self._known = None  # an answer that ended with a line break leaves the last lookup cached
+        self._checkpointer.look_up_keys()
         try:
             answer(self._agent, text, self._config, partial(self._approve, prompt), self._stream)
         except BaseException:
