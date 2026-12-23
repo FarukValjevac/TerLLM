@@ -11,7 +11,7 @@ from langchain_core.messages import AIMessage, ToolCall
 
 from evals import run
 from terllm.catalog import Catalog
-from terllm.config import ModelId
+from terllm.config import DEFAULT_PRIORITY, ModelId
 from terllm.keys import KeysError
 from terllm.state import State
 
@@ -180,3 +180,32 @@ def test_a_check_file_turned_into_a_folder_fails_the_task(tmp_path):
     (tmp_path / "project" / "test_check.py").mkdir(parents=True)
 
     assert not run._check("def test_ok():\n    pass\n", tmp_path / "project")
+
+
+def scored(passed, model_calls, unavailable=0):
+    return {"passed": passed, "unavailable": unavailable, "tasks": 3, "model_calls": model_calls, "seconds": 1.0}
+
+
+def test_ranking_puts_most_tasks_passed_first_and_breaks_ties_by_fewer_model_calls():
+    scores = {"a": scored(1, 2), "b": scored(3, 9), "c": scored(3, 4), "d": scored(2, 1)}
+
+    assert run.rank(scores) == ["c", "b", "d", "a"]
+
+
+def test_a_model_with_unavailable_tasks_ranks_after_the_fully_scored_ones():
+    scores = {"cut-short": scored(2, 1, unavailable=1), "full": scored(1, 5)}
+
+    assert run.rank(scores) == ["full", "cut-short"]
+
+
+def test_the_default_order_ranks_the_scored_defaults_and_keeps_the_others_after_them():
+    scores = {"b": scored(3, 1), "a": scored(1, 1), "candidate": scored(3, 0)}
+
+    assert run.default_order(scores, ["a", "unscored", "b", "new"]) == ["b", "a", "unscored", "new"]
+
+
+@pytest.mark.skipif(not run.RESULTS.exists(), reason="no evals/results.json yet: run evals/run.py to rank the models")
+def test_default_priority_follows_the_ranking_in_the_results():
+    scores = json.loads(run.RESULTS.read_text())
+
+    assert list(DEFAULT_PRIORITY) == run.default_order(scores, DEFAULT_PRIORITY)
