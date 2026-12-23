@@ -22,13 +22,20 @@ QUESTION = "What number does answer.py assign to ANSWER? Reply with the number o
 CTRL_D = "\x04"
 
 
+class HiddenKey(str):
+    """A key whose `repr` hides it: pytest prints a failing test's arguments, so a key fixture must not show its value."""
+
+    def __repr__(self) -> str:
+        return "'[REDACTED]'"
+
+
 @pytest.fixture
 def keys():
     """Both providers' keys, read the usual way; a missing one fails the run naming the provider, never the key."""
     found, missing = {}, []
     for provider in ENV_VARS:
         try:
-            found[provider] = read_key(provider)
+            found[provider] = HiddenKey(read_key(provider))
         except KeysError as error:
             missing.append(str(error))
     if missing:

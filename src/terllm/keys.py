@@ -43,7 +43,13 @@ def read_key(provider: str) -> str:
 
 
 def store_key(provider: str, key: str) -> None:
+    """Store `key`, stripped; a key with whitespace or control characters inside is a broken paste and is refused."""
     check_provider(provider)
+    key = key.strip()
+    if not key or not key.isprintable() or any(character.isspace() for character in key):
+        raise KeysError(
+            f"That {provider} key has spaces or control characters in it: paste the key alone and try again."
+        )
     try:
         keyring.set_password(SERVICE, provider, key)
     except KeyringError:
