@@ -180,6 +180,8 @@ Or with Homebrew, which installs a prebuilt bottle (macOS 15 or later on Apple s
 brew install FarukValjevac/tap/terllm
 ```
 
+Native Windows is not supported yet. WSL is the better way to try TerLLM there, but it is not tested.
+
 How failover works:
 
 - Models are used in your priority order. TerLLM switches only when a limit is actually hit, never on a guess.
