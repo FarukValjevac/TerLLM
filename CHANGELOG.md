@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2](https://github.com/FarukValjevac/TerLLM/compare/v0.6.1...v0.6.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* build Homebrew bottles on Apple silicon and Linux only ([#149](https://github.com/FarukValjevac/TerLLM/issues/149)) ([79d1535](https://github.com/FarukValjevac/TerLLM/commit/79d1535fca41bd04702472c7831189b0da64666f))
+
 ## [0.6.1](https://github.com/FarukValjevac/TerLLM/compare/v0.6.0...v0.6.1) (2026-12-23)
 
 
