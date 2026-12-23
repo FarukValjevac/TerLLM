@@ -77,6 +77,11 @@ def redact(text: str, known: Collection[str] | None = None) -> str:
     return text
 
 
+def without_keys() -> dict[str, str]:
+    """The environment without the provider key variables, for every process TerLLM starts."""
+    return {name: value for name, value in os.environ.items() if name not in ENV_VARS.values()}
+
+
 def shown(text: str, known: Collection[str] | None = None) -> str:
     """`text` redacted, with every character that is not printable escaped (`\\x1b`, `\\r`, `\\n`, a bidi override),
     so it cannot move the cursor, change colours or fake a line on the terminal; tabs stay.

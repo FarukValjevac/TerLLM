@@ -3,10 +3,12 @@
 Run by hand with real keys, never in CI: `uv run python evals/run.py [provider/model ...]`, the configured models
 without arguments. Each model is scored on its own, pinned, so there is no failover.
 
-A task is a folder with `prompt.md`, the files the agent works on in `project/` and a hidden `test_check.py`. The
-project is copied to a temporary folder, the agent works there with every change approved, then `test_check.py` is
-copied in and run with pytest; the task passes when it does. Results per model: tasks passed, successful model calls
-and seconds, merged into the results already in the file.
+A task is a folder with `prompt.md`, the files the agent works on in `project/`, a hidden `test_check.py` and a
+reference fix in `solution/`. The project is copied to a temporary folder and the agent works there: every edit is
+approved and every shell command refused, so nothing it writes runs unattended. Then `test_check.py` is written into
+the copy and run with pytest; the task passes when it does. Results per model: tasks passed, tasks the model could not
+take (`unavailable`: rate-limited or cooling down), successful model calls and seconds, merged into the file after
+each model.
 """
 
 import json
@@ -19,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from langchain.agents.middleware.human_in_the_loop import ActionRequest
 from langchain_core.language_models import BaseChatModel
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -46,14 +49,17 @@ def run(
     results: Path = RESULTS,
     timer: Callable[[], float] = time.monotonic,
 ) -> dict[str, dict]:
-    """Score each of `models` on every task in `tasks` and merge the scores into `results`; returns all of them."""
+    """Score each of `models` on every task in `tasks` and merge each model's score into `results` as soon as it is
+    done; returns all of them."""
     scores = json.loads(results.read_text()) if results.exists() else {}
     folders = sorted(path for path in tasks.iterdir() if path.is_dir())
     for model in models:
-        passed, calls = 0, []
+        passed, unavailable, calls = 0, 0, []
         start = timer()
         for task in folders:
             notify(f"{model}: {task.name}")
+            # Read before the agent runs, so nothing it does can change the check.
+            check = (task / "test_check.py").read_text()
             with TemporaryDirectory() as temp:
                 root = Path(temp) / "project"
                 shutil.copytree(task / "project", root)
@@ -74,29 +80,54 @@ def run(
                         built,
                         (task / "prompt.md").read_text(),
                         {"configurable": {"thread_id": task.name}},
-                        approve=lambda requests: [True] * len(requests),
+                        approve=_approve,
                     )
-                except (agent.CallLimitReached, NoModelAvailable) as error:
+                except agent.CallLimitReached as error:
                     notify(str(error))
-                passed += _check(task, root)
+                except NoModelAvailable as error:
+                    notify(str(error))
+                    unavailable += 1
+                    continue
+                passed += _check(check, root)
         scores[str(model)] = {
             "passed": passed,
+            "unavailable": unavailable,
             "tasks": len(folders),
             "model_calls": len(calls),
             "seconds": round(timer() - start, 1),
         }
-    write_atomic(results, json.dumps(scores, indent=2) + "\n")
+        write_atomic(results, json.dumps(scores, indent=2) + "\n")
     return scores
 
 
-def _check(task: Path, root: Path) -> bool:
-    """Whether the task's check passes in its copy `root`; the copy replaces any check the agent wrote."""
-    shutil.copy(task / "test_check.py", root)
-    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_check.py"]
+def _approve(requests: list[ActionRequest]) -> list[bool]:
+    """Yes to every edit, no to every shell command: the agent never runs code unattended."""
+    return [request["name"] == "edit_file" for request in requests]
+
+
+def _check(check: str, root: Path) -> bool:
+    """Whether `check` passes as `test_check.py` in the task's copy `root`, without the keys in the environment.
+
+    The check replaces any `test_check.py` the agent wrote. `-P`, `--noconftest` and an empty ini beside the copy,
+    where the agent cannot write, keep the copy's own files (a `pytest.py`, a `conftest.py`, a `pytest.ini`) from
+    changing how pytest runs. The ini's folder is pytest's root folder, so it must hold the copy: from an unrelated
+    folder, pytest walks the whole system temp folder.
+    """
+    (root / "test_check.py").write_text(check)
+    ini = root.parent / "pytest.ini"
+    ini.write_text("")
+    command = [sys.executable, "-P", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--noconftest", "-c", ini]
     try:
-        return subprocess.run(command, cwd=root, capture_output=True, timeout=CHECK_TIMEOUT).returncode == 0
+        finished = subprocess.run(
+            [*command, root / "test_check.py"],
+            cwd=root,
+            env=keys.without_keys(),
+            capture_output=True,
+            timeout=CHECK_TIMEOUT,
+        )
     except subprocess.TimeoutExpired:
         return False
+    return finished.returncode == 0
 
 
 def _notify(line: str) -> None:

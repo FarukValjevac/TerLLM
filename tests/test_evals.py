@@ -3,6 +3,8 @@ import shutil
 from datetime import UTC, datetime
 from itertools import count
 
+import httpx2
+import openai
 import pytest
 from conftest import FakeChatModel
 from langchain_core.messages import AIMessage, ToolCall
@@ -10,11 +12,14 @@ from langchain_core.messages import AIMessage, ToolCall
 from evals import run
 from terllm.catalog import Catalog
 from terllm.config import ModelId
+from terllm.keys import KeysError
 from terllm.state import State
 
 SOLVER = ModelId("gemini", "solver")
 GUESSER = ModelId("openrouter", "vendor/guesser:free")
 NOW = datetime(2026, 12, 16, 9, tzinfo=UTC)
+TASKS = sorted(path for path in run.TASKS.iterdir() if path.is_dir())
+FIX_ADD = run.TASKS / "fix-add"
 
 
 def task(tasks):
@@ -30,64 +35,142 @@ def snapshot(root):
     return {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
-def models():
+def replying(*messages):
+    return FakeChatModel(messages=iter(messages))
+
+
+def solver():
     edit = ToolCall(name="edit_file", args={"path": "calc.py", "old": "a - b", "new": "a + b"}, id="call-edit")
-    return {
-        SOLVER: FakeChatModel(messages=iter([AIMessage(content="", tool_calls=[edit]), AIMessage(content="Fixed.")])),
-        GUESSER: FakeChatModel(messages=iter([AIMessage(content="It looks fine to me.")])),
-    }
+    return replying(AIMessage(content="", tool_calls=[edit]), AIMessage(content="Fixed."))
+
+
+def guesser():
+    return replying(AIMessage(content="It looks fine to me."))
+
+
+def rate_limited() -> openai.RateLimitError:
+    request = httpx2.Request("POST", "https://example.invalid/chat/completions")
+    response = httpx2.Response(429, headers={"retry-after": "120"}, json={"error": {}}, request=request)
+    return openai.RateLimitError("rate limited", response=response, body=None)
+
+
+def score(tmp_path, chat_model, models, timer=None):
+    """`run.run` on the one task in `tmp_path / "tasks"`, writing `tmp_path / "results.json"`."""
+    return run.run(
+        models,
+        chat_model,
+        State(tmp_path / "state.json"),
+        Catalog({}),
+        lambda: NOW,
+        lambda line: None,
+        tmp_path / "tasks",
+        tmp_path / "results.json",
+        *([timer] if timer else []),
+    )
 
 
 def test_a_model_that_solves_a_task_scores_1_and_one_that_does_not_scores_0(tmp_path):
     folder = task(tmp_path / "tasks")
     before = snapshot(folder)
-    fakes = models()
-    results = tmp_path / "results.json"
+    fakes = {SOLVER: solver(), GUESSER: guesser()}
     seconds = count(0, 2.5)
 
-    scores = run.run(
-        [SOLVER, GUESSER],
-        fakes.__getitem__,
-        State(tmp_path / "state.json"),
-        Catalog({}),
-        lambda: NOW,
-        lambda line: None,
-        tmp_path / "tasks",
-        results,
-        lambda: next(seconds),
-    )
+    scores = score(tmp_path, fakes.__getitem__, [SOLVER, GUESSER], lambda: next(seconds))
 
     assert scores == {
-        str(SOLVER): {"passed": 1, "tasks": 1, "model_calls": 2, "seconds": 2.5},
-        str(GUESSER): {"passed": 0, "tasks": 1, "model_calls": 1, "seconds": 2.5},
+        str(SOLVER): {"passed": 1, "unavailable": 0, "tasks": 1, "model_calls": 2, "seconds": 2.5},
+        str(GUESSER): {"passed": 0, "unavailable": 0, "tasks": 1, "model_calls": 1, "seconds": 2.5},
     }
-    assert json.loads(results.read_text()) == scores
+    assert json.loads((tmp_path / "results.json").read_text()) == scores
     assert snapshot(folder) == before
+
+
+def test_shell_commands_are_refused_so_a_fix_by_command_does_not_count(tmp_path):
+    task(tmp_path / "tasks")
+    command = "printf 'def add(a, b):\\n    return a + b\\n' > calc.py"
+    shell = ToolCall(name="shell", args={"command": command}, id="call-shell")
+    model = replying(AIMessage(content="", tool_calls=[shell]), AIMessage(content="Fixed."))
+
+    scores = score(tmp_path, lambda model_id: model, [SOLVER])
+
+    assert scores[str(SOLVER)]["passed"] == 0
+    [*_, refused] = model.calls[-1]
+    assert refused.type == "tool"
+    assert refused.status == "error"
+
+
+def test_a_task_the_model_cannot_take_counts_as_unavailable_not_failed(tmp_path):
+    task(tmp_path / "tasks")
+    model = replying(rate_limited())
+
+    scores = score(tmp_path, lambda model_id: model, [SOLVER])
+
+    assert scores[str(SOLVER)] | {"seconds": 0} == {
+        "passed": 0,
+        "unavailable": 1,
+        "tasks": 1,
+        "model_calls": 0,
+        "seconds": 0,
+    }
+
+
+def test_each_model_s_score_is_written_before_the_next_model_runs(tmp_path):
+    task(tmp_path / "tasks")
+
+    def chat_model(model_id):
+        if model_id == GUESSER:
+            raise KeysError("No openrouter key.")
+        return solver()
+
+    with pytest.raises(KeysError):
+        score(tmp_path, chat_model, [SOLVER, GUESSER])
+
+    assert set(json.loads((tmp_path / "results.json").read_text())) == {str(SOLVER)}
 
 
 def test_new_scores_join_the_ones_already_written(tmp_path):
     task(tmp_path / "tasks")
-    results = tmp_path / "results.json"
-    results.write_text(json.dumps({"gemini/older": {"passed": 3}}))
+    (tmp_path / "results.json").write_text(json.dumps({"gemini/older": {"passed": 3}}))
 
-    run.run(
-        [GUESSER],
-        models().__getitem__,
-        State(tmp_path / "state.json"),
-        Catalog({}),
-        lambda: NOW,
-        lambda line: None,
-        tmp_path / "tasks",
-        results,
-    )
+    score(tmp_path, lambda model_id: guesser(), [GUESSER])
 
-    assert set(json.loads(results.read_text())) == {"gemini/older", str(GUESSER)}
+    assert set(json.loads((tmp_path / "results.json").read_text())) == {"gemini/older", str(GUESSER)}
 
 
-@pytest.mark.parametrize("folder", sorted(p for p in run.TASKS.iterdir() if p.is_dir()), ids=lambda p: p.name)
-def test_every_task_has_a_prompt_and_a_check_that_fails_on_the_untouched_project(tmp_path, folder):
+def untouched(tmp_path, folder=FIX_ADD):
     root = tmp_path / "project"
     shutil.copytree(folder / "project", root)
+    return root
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("pytest.py", "raise SystemExit(0)\n"),
+        ("pytest.ini", "[pytest]\naddopts = --co\n"),
+        ("conftest.py", "import pytest\n\npytest.skip(allow_module_level=True)\n"),
+    ],
+)
+def test_a_file_planted_in_the_copy_does_not_make_the_check_pass(tmp_path, name, text):
+    root = untouched(tmp_path)
+    (root / name).write_text(text)
+
+    assert not run._check((FIX_ADD / "test_check.py").read_text(), root)
+
+
+def test_the_check_runs_without_the_provider_keys(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key-not-real")
+    check = "import os\n\n\ndef test_no_key():\n    assert 'GEMINI_API_KEY' not in os.environ\n"
+
+    assert run._check(check, untouched(tmp_path))
+
+
+@pytest.mark.parametrize("folder", TASKS, ids=lambda path: path.name)
+def test_every_task_s_check_fails_on_its_project_and_passes_with_its_solution(tmp_path, folder):
+    root = untouched(tmp_path, folder)
+    check = (folder / "test_check.py").read_text()
 
     assert (folder / "prompt.md").read_text().strip()
-    assert not run._check(folder, root)
+    assert not run._check(check, root)
+    shutil.copytree(folder / "solution", root, dirs_exist_ok=True)
+    assert run._check(check, root)

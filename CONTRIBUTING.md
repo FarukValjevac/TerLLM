@@ -70,11 +70,14 @@ Every pull request includes a test and keeps `uv run pytest` green.
 
 ## Evals
 
-`evals/tasks/` holds small coding tasks, each a `prompt.md`, a `project/` folder and a hidden `test_check.py`.
-`uv run python evals/run.py [provider/model ...]` scores each model on every task, pinned so there is no failover, and
-writes tasks passed, model calls and seconds per model to `evals/results.json`. It uses your real keys and spends
-free-tier requests, so it never runs in CI or in `uv run pytest`: the maintainer runs it by hand when the default
-model order changes, before a release, or when a change to the prompts or tools could change how well models do.
+`evals/tasks/` holds small coding tasks, each a `prompt.md`, a `project/` folder, a hidden `test_check.py` and a
+reference fix in `solution/` (a test checks that it passes). `uv run python evals/run.py [provider/model ...]` scores
+each model on every task, pinned so there is no failover. The agent works in a temporary copy: its edits are approved,
+its shell commands refused, so nothing a model writes runs unattended but the check, which runs without the key
+variables. Tasks passed, tasks the model could not take (`unavailable`: rate-limited or cooling down), model calls and
+seconds go to `evals/results.json` after each model. It uses your real keys and spends free-tier requests, so it never
+runs in CI or in `uv run pytest`: the maintainer runs it by hand when the default model order changes, before a
+release, or when a change to the prompts or tools could change how well models do.
 
 ## Working with a coding agent
 
