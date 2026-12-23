@@ -156,14 +156,16 @@ jobs:
           if-no-files-found: error
 
   # Builds a bottle of exactly the file homebrew-formula made on each system, so that installing takes seconds and
-  # needs no Rust. macos-15 and macos-15-intel are pinned rather than macos-latest: a bottle pours on its own macOS
-  # version and newer ones, so the oldest supported runner covers the most users. Building runs package code, so
-  # this job holds no secret and no write permission; bottle-upload attaches the result to the release.
+  # needs no Rust. macos-15 is pinned rather than macos-latest: a bottle pours on its own macOS version and newer
+  # ones, so the oldest supported runner covers the most users. No Intel bottle: Homebrew treats macOS Intel as Tier 3
+  # and has no bottles there for Python and Rust, so the build cannot start. Building runs package code, so this job
+  # holds no secret and no write permission; bottle-upload attaches the result to the release.
   homebrew-bottle:
     needs: homebrew-formula
     strategy:
+      fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-latest]
+        os: [macos-15, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     permissions: {}
@@ -270,7 +272,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-latest]
+        os: [macos-15, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions: {}
