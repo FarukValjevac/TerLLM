@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.3](https://github.com/FarukValjevac/TerLLM/compare/v0.6.2...v0.6.3) (2026-12-23)
+
+
+### Documentation
+
+* say how the repository was built over time ([#156](https://github.com/FarukValjevac/TerLLM/issues/156)) ([41eebd2](https://github.com/FarukValjevac/TerLLM/commit/41eebd2d48638275033f4e79c10bad5e7b6a47a4))
+* say that Windows is not supported ([#153](https://github.com/FarukValjevac/TerLLM/issues/153)) ([ba49557](https://github.com/FarukValjevac/TerLLM/commit/ba4955708799703ec4bd08669e29c09d27f69f46))
+
 ## [0.6.2](https://github.com/FarukValjevac/TerLLM/compare/v0.6.1...v0.6.2) (2026-12-23)
 
 
