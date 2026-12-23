@@ -1,5 +1,6 @@
 import os
 import re
+from collections.abc import Collection
 from contextlib import suppress
 
 import keyring
@@ -63,29 +64,33 @@ def _keychain_unusable(provider: str) -> KeysError:
     return KeysError(f"The OS keychain could not be used. Set {ENV_VARS[provider]} instead.")
 
 
-def redact(text: str) -> str:
+def redact(text: str, known: Collection[str] | None = None) -> str:
     """Replace every known key, Bearer header and `key=`/`api_key=` query value with REDACTED.
 
-    Use it on every error or log message that can hold a request or a response.
+    Use it on every error or log message that can hold a request or a response. `known` is the keys from
+    `known_keys()`, for a caller that redacts many pieces at once; without it they are looked up again.
     """
-    for key in sorted(_known_keys(), key=len, reverse=True):
+    for key in sorted(known_keys() if known is None else known, key=len, reverse=True):
         text = text.replace(key, REDACTED)
     for pattern in _SECRET_PATTERNS:
         text = pattern.sub(rf"\g<1>{REDACTED}", text)
     return text
 
 
-def shown(text: str) -> str:
+def shown(text: str, known: Collection[str] | None = None) -> str:
     """`text` redacted, with every character that is not printable escaped (`\\x1b`, `\\r`, `\\n`, a bidi override),
     so it cannot move the cursor, change colours or fake a line on the terminal; tabs stay.
 
-    Everything TerLLM shows on a terminal but an answer goes through it: the changes to approve and every notice. It
-    escapes newlines too, so TerLLM's own line breaks are never in `text`: lines are shown one at a time.
+    Everything TerLLM shows on a terminal but an `ask` answer goes through it: the changes to approve, every notice and
+    the session's answers. It escapes newlines too, so TerLLM's own line breaks are never in `text`: lines are shown
+    one at a time, a streamed answer line in whole words (cut at a space or tab), so a key is never split. `known` is
+    passed on to `redact`.
     """
-    return "".join(c if c.isprintable() or c == "\t" else repr(c)[1:-1] for c in redact(text))
+    return "".join(c if c.isprintable() or c == "\t" else repr(c)[1:-1] for c in redact(text, known))
 
 
-def _known_keys() -> set[str]:
+def known_keys() -> set[str]:
+    """The keys set in the keychain or the environment."""
     found = set()
     for provider, env_var in ENV_VARS.items():
         with suppress(KeyringError):

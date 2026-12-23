@@ -26,8 +26,9 @@ cools down after it failed. A request at fault skips that model for this request
 What counts as a failure: `langchain_core`'s `ContextOverflowError` (langchain-openai raises it, sometimes without
 a status, when the provider says the context window is exceeded; it is a request at fault), `openai.APIStatusError`
 (its status, headers and full JSON body), `openai.APITimeoutError` and `openai.APIConnectionError` (status
-`TIMEOUT`), a `ValueError` whose argument is an error object (OpenRouter's error at the top of an HTTP 200), and an
-answer whose `finish_reason` is `"error"` (OpenRouter's error on a choice).
+`TIMEOUT`), a `ValueError` whose argument is an error object, or when streaming an `openai.APIError` (any
+subclass, such as langchain-openai's for `server_error`) whose body is one (OpenRouter's error at the top of an HTTP
+200), and an answer whose `finish_reason` is `"error"` (OpenRouter's error on a choice).
 Any other exception is a bug and propagates.
 
 Every attempt is counted with `State.record_request`. The state is only an optimisation: when it cannot be written
@@ -45,7 +46,7 @@ builds its agent again. It keeps the notices already sent and the model used las
 a session does not repeat that a model is cooling down, and says when it switches back. The providers that refused
 their key are kept in `refused`, which a session passes to each agent it builds, so a refused key is not tried again
 until TerLLM starts again. It opens no HTTP client and no file itself; it gets the models, the state, the catalogue
-and the clock. Only the sync `wrap_model_call` exists, because the CLI calls `invoke` (no streaming in v1).
+and the clock. Only the sync `wrap_model_call` exists: the CLI runs the agent synchronously.
 """
 
 from collections.abc import Callable, Sequence
@@ -111,6 +112,8 @@ def _failure(error: Exception, provider: str, now: datetime) -> Failure | None:
         return classify_failure(TIMEOUT, {}, None, provider, now)
     if type(error) is ValueError and len(error.args) == 1 and isinstance(error.args[0], dict):
         return classify_failure(200, {}, {"error": error.args[0]}, provider, now)
+    if isinstance(error, openai.APIError) and isinstance(error.body, dict):
+        return classify_failure(200, {}, {"error": error.body}, provider, now)
     return None
 
 

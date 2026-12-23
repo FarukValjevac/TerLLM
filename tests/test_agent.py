@@ -540,3 +540,93 @@ def test_answer_asks_for_every_turn_of_changes_and_goes_on_until_the_answer(tmp_
     assert CHANGED["edit_file"](root)
     assert not CHANGED["shell"](root)
     assert notices == ["edit_file main.py"]
+
+
+def test_answer_streams_the_text_of_each_model_call_in_order_with_the_approvals_and_tool_lines(tmp_path):
+    model = FakeChatModel(messages=iter([AIMessage("Editing main.py now.", tool_calls=[EDIT]), "All done."]))
+    _, root, _ = changing(tmp_path, model)
+    events = []
+    built = agent.build_agent(
+        [GEMINI],
+        lambda model_id: model,
+        State(tmp_path / "state.json"),
+        Catalog({}),
+        lambda: NOW,
+        lambda line: events.append(("notice", line)),
+        root,
+        checkpointer=InMemorySaver(),
+        can_change=True,
+    )
+
+    def approve(actions):
+        events.append(("approve", [action["name"] for action in actions]))
+        return [True]
+
+    reply = agent.answer(built, "Change main.py.", THREAD, approve, lambda text: events.append(("text", text)))
+
+    assert reply == "All done."
+    assert events == [
+        *[("text", piece) for piece in ["Editing", " ", "main.py", " ", "now."]],
+        ("approve", ["edit_file"]),
+        ("notice", "edit_file main.py"),
+        *[("text", piece) for piece in ["All", " ", "done."]],
+    ]
+    assert CHANGED["edit_file"](root)
+
+
+class Unstreamed(FakeChatModel):
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        raise AssertionError("a run without a writer must not stream")
+
+
+def test_ask_does_not_stream_and_returns_the_whole_answer(tmp_path):
+    reply, _ = ask(tmp_path, lambda model_id: Unstreamed(messages=iter(["The whole answer."])))
+
+    assert reply == "The whole answer."
+
+
+def sse(*events: dict) -> httpx2.Response:
+    body = "".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n"
+    return httpx2.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+
+def delta(model: ModelId, text: str, finish_reason: str | None = None) -> dict:
+    choice = {"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": finish_reason}
+    return {"id": "gen-1", "object": "chat.completion.chunk", "created": 1, "model": model.model, "choices": [choice]}
+
+
+@pytest.mark.parametrize(
+    "failed",
+    [
+        sse({"error": {"code": 429, "message": "Rate limit exceeded: free-models-per-day"}}),
+        sse(delta(OPENROUTER, "", "error")),
+        sse(
+            {
+                "error": {"code": "server_error", "message": "Provider disconnected unexpectedly"},
+                "choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "error"}],
+            }
+        ),
+    ],
+    ids=["error-event", "choice-error", "server-error"],
+)
+def test_a_streamed_error_inside_http_200_fails_over(tmp_path, memory_keyring, serve, failed):
+    memory_keyring.set_password("terllm", "gemini", "gemini-key-not-real")
+    memory_keyring.set_password("terllm", "openrouter", "openrouter-key-not-real")
+    server = serve(failed, sse(delta(GEMINI, "Hello "), delta(GEMINI, "there.", "stop")))
+    root = tmp_path / "project"
+    root.mkdir()
+    state = State(tmp_path / "state.json")
+    built = agent.build_agent(
+        [OPENROUTER, GEMINI],
+        lambda model_id: chat_model(model_id, server.client),
+        state,
+        Catalog({}),
+        lambda: NOW,
+        lambda notice: None,
+        root,
+    )
+    pieces = []
+
+    assert agent.answer(built, "Hi", write=pieces.append) == "Hello there."
+    assert pieces == ["Hello ", "there."]
+    assert state.cooldown(OPENROUTER, NOW) is not None

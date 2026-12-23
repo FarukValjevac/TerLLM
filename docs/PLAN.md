@@ -70,7 +70,8 @@ product being built together.
   about LangChain, so they are easy to test and to reuse.
 - **"Strongest" means first in the user's list.** TerLLM ships a default order; ranking by measured quality needs
   evals and comes later.
-- **No streaming in v1.** `ask` waits for the whole answer, so failover never happens halfway through a reply.
+- **`ask` does not stream.** It waits for the whole answer, so failover never happens halfway through it. The
+  session streams its answers.
 - **Free tiers only.** Gemini (AI Studio) and OpenRouter `:free` models. Paid keys as a fallback come later.
 - **Privacy is visible.** Adding a Gemini key prints a warning that the free tier may use prompts for training.
 - **Agent instructions state a goal and rules, never a step-by-step script.** If steps must happen in a fixed order,
