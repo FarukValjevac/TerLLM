@@ -332,7 +332,8 @@ class FreeTierFailover(AgentMiddleware):
         reasons = []
         if cooldowns:
             reasons.append(f"the first cooldown ends at {_when(*min(cooldowns.values()), now)}")
-        reasons.extend(f"{provider}: {reason}" for provider, reason in self._refused.items())
+        # Parallel subagents add to the shared dict, so read a copy.
+        reasons.extend(f"{provider}: {reason}" for provider, reason in list(self._refused.items()))
         reasons.extend(
             f"{m}: {reason}" for m, reason in skipped.items() if m not in cooldowns and m.provider not in self._refused
         )
