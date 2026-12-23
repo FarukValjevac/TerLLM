@@ -290,7 +290,8 @@ class Session:
         for line in ended:
             self._write(shown(line, self._keys()), end="\n")
         words = self._line[: max(self._line.rfind(" "), self._line.rfind("\t")) + 1]
-        self._write(shown(words, self._keys()))
+        if words:
+            self._write(shown(words, self._keys()))
 
     def _write(self, line: str, end: str = "") -> None:
         """Print what is new in `line`, the current answer line as shown so far; `end` ends that line."""
