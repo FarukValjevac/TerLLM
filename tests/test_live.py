@@ -23,7 +23,7 @@ CTRL_D = "\x04"
 
 
 class HiddenKey(str):
-    """A key whose `repr` hides it: pytest prints a failing test's arguments, so a key fixture must not show its value."""
+    """A key whose `repr` hides it, as pytest prints a failing test's arguments."""
 
     def __repr__(self) -> str:
         return "'[REDACTED]'"
@@ -68,7 +68,9 @@ def assert_no_key(keys, tmp_path, result):
     written = [path.read_text(errors="replace") for path in tmp_path.rglob("*") if path.is_file()]
     texts = [result.output, repr(result.exception), *written]
     leaked = [provider for provider, key in keys.items() if any(key in text for text in texts)]
-    assert leaked == []
+    if leaked:
+        # No traceback: it would print this function's arguments, and `result` holds the leaked text.
+        pytest.fail(f"A key leaked for {', '.join(leaked)}.", pytrace=False)
 
 
 def failed(result):

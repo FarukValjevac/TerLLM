@@ -48,7 +48,7 @@ def store_key(provider: str, key: str) -> None:
     key = key.strip()
     if not key or not key.isprintable() or any(character.isspace() for character in key):
         raise KeysError(
-            f"That {provider} key has spaces or control characters in it: paste the key alone and try again."
+            f"That is not a {provider} key: it is empty or has spaces or control characters. Paste the key alone."
         )
     try:
         keyring.set_password(SERVICE, provider, key)
