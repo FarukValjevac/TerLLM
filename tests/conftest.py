@@ -4,7 +4,7 @@ import re
 import socket
 import time
 from itertools import chain
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx2
 import keyring
@@ -35,6 +35,13 @@ def block_network(request, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", _no_network)
 
 
+class Cut(NamedTuple):
+    """A reply that streams `text` and then fails with `error`; without streaming it only fails."""
+
+    text: str
+    error: BaseException
+
+
 class FakeChatModel(GenericFakeChatModel):
     """The one fake chat model of the tests: it answers from `messages` in turn and raises the exceptions among them.
 
@@ -47,6 +54,8 @@ class FakeChatModel(GenericFakeChatModel):
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.calls.append(messages)
         reply = next(self.messages)
+        if isinstance(reply, Cut):
+            reply = reply.error
         if isinstance(reply, BaseException):
             raise reply
         self.messages = chain([reply], self.messages)
@@ -54,6 +63,16 @@ class FakeChatModel(GenericFakeChatModel):
 
     def _stream(self, messages, stop=None, run_manager=None, **kwargs):
         """Stream the reply word by word as providers do, then its tool calls and metadata in a last chunk."""
+        reply = next(self.messages)
+        if isinstance(reply, Cut):
+            self.calls.append(messages)
+            for piece in re.split(r"(\s)", reply.text):
+                if piece:
+                    if run_manager:
+                        run_manager.on_llm_new_token(piece)
+                    yield ChatGenerationChunk(message=AIMessageChunk(piece))
+            raise reply.error
+        self.messages = chain([reply], self.messages)
         reply = self._generate(messages, stop, run_manager, **kwargs).generations[0].message
         calls = [
             create_tool_call_chunk(name=call["name"], args=json.dumps(call["args"]), id=call["id"], index=index)
