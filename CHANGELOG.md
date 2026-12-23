@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.4](https://github.com/FarukValjevac/TerLLM/compare/v0.6.3...v0.6.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* install tzdata on native Windows ([#157](https://github.com/FarukValjevac/TerLLM/issues/157)) ([21fb86c](https://github.com/FarukValjevac/TerLLM/commit/21fb86cca30a9572ea78b4d241f0deafc8a5d1d2))
+
 ## [0.6.3](https://github.com/FarukValjevac/TerLLM/compare/v0.6.2...v0.6.3) (2026-12-23)
 
 
