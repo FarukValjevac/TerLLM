@@ -169,8 +169,9 @@ class FreeTierFailover(AgentMiddleware):
     `models` is the priority order, strongest first. `chat_model` builds the chat model of one of them (it may raise
     `KeysError` when its provider has no key); each is built once, when first needed. `clock` returns the current
     timezone-aware time. `notify` receives one line per switch. `refused` maps each provider that refused its key to
-    why; it is updated in place, so a later instance given the same dict skips them too. `answered` receives the model
-    of each call that succeeded.
+    why; it is updated in place, so a later instance given the same dict skips them too. `noticed` holds the notices
+    already sent, updated in place the same way, so a later instance given the same set does not repeat them.
+    `answered` receives the model of each call that succeeded.
     """
 
     def __init__(
@@ -183,6 +184,7 @@ class FreeTierFailover(AgentMiddleware):
         notify: Callable[[str], None],
         refused: dict[str, str] | None = None,
         answered: Callable[[ModelId], None] | None = None,
+        noticed: set[str] | None = None,
     ) -> None:
         super().__init__()
         self.models = list(models)
@@ -194,7 +196,7 @@ class FreeTierFailover(AgentMiddleware):
         self._answered = answered
         self._built: dict[ModelId, BaseChatModel] = {}
         self._refused = {} if refused is None else refused
-        self._noticed: set[str] = set()
+        self._noticed = set() if noticed is None else noticed
         self._last_used: ModelId | None = None
         self._state_broken = False
 
@@ -330,7 +332,8 @@ class FreeTierFailover(AgentMiddleware):
         reasons = []
         if cooldowns:
             reasons.append(f"the first cooldown ends at {_when(*min(cooldowns.values()), now)}")
-        reasons.extend(f"{provider}: {reason}" for provider, reason in self._refused.items())
+        # Parallel subagents add to the shared dict, so read a copy.
+        reasons.extend(f"{provider}: {reason}" for provider, reason in list(self._refused.items()))
         reasons.extend(
             f"{m}: {reason}" for m, reason in skipped.items() if m not in cooldowns and m.provider not in self._refused
         )

@@ -63,6 +63,8 @@ product being built together.
   TerLLM adds.
 - **Use the framework before writing our own.** Retries, call limits, human approval and to-do lists come from
   LangChain's middleware. A sub-issue that needs one of these checks the built-in first.
+- **A question costs at most 15 model calls of its own and 15 per subagent**, with at most 3 `task` calls per
+  question, so 60 in all.
 - **`ChatOpenAI` is configured so the middleware sees everything.** `include_response_headers=True` puts the rate-limit
   headers in `response_metadata`; `max_retries=0` lets a 429 reach the middleware with its `Retry-After` instead of
   being retried by the SDK. OpenRouter's errors inside an HTTP 200 are checked by TerLLM itself.
@@ -101,8 +103,8 @@ One module per concern, and one way to do each thing. A module does not reach in
 | `models.py` | The only module with base URLs: one `ChatOpenAI` per provider model, and each provider's model list. |
 | `middleware.py` | `FreeTierFailover` and any other middleware of our own. |
 | `report.py` | What `terllm models` and `terllm status` show, as text or JSON, for the commands and the session. |
-| `tools.py` | Every tool the agent can call. |
-| `agent.py` | `create_agent` with its model, tools, middleware and instructions. |
+| `tools.py` | Every tool the agent can call, but `task`. |
+| `agent.py` | `create_agent` with its model, tools, middleware and instructions, and `task`, which builds a read-only subagent. |
 | `session.py` | The interactive session: the prompt loop, its conversation on a SQLite checkpointer thread per folder, and its output. |
 | `serve.py` | `terllm serve`: the OpenAI-compatible chat completions endpoint on 127.0.0.1, over the agent without tools. |
 

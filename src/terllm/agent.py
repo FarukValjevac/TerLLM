@@ -9,6 +9,15 @@ with an `approve` callback, which the session gives. Such an agent also keeps it
 (`TodoListMiddleware`), shown before the changes it leads to. Without `can_change`, as for `ask`, which cannot
 ask, the agent only reads and keeps no list.
 
+With a folder, the agent also gets `task`, which answers one description with a subagent: an agent of its own from
+`build_agent`, on the same models, state and call limits, with the folder tools only and no `task`, so it only reads
+and cannot start subagents. It starts with a fresh context, and only its answer comes back as the tool's result; a
+call limit or no model left comes back as that message instead, so the main run goes on. It keeps no checkpoints.
+Its failover notices and tool lines go to the same `notify`, each notice sent once for both agents, and its text is
+not streamed. A run calls `task` at most `TASK_CALL_LIMIT` times (`ToolCallLimitMiddleware` for `task`, which
+answers further calls with an error and lets the run go on), so one question costs at most `MODEL_CALL_LIMIT` model
+calls of its own and as many again per subagent.
+
 `create_agent` needs a model of its own, but the failover replaces it on every call; the first model whose provider
 has a key serves, and finding none means no key is set at all.
 
@@ -62,6 +71,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import BaseTool, tool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StreamMode
@@ -69,12 +79,20 @@ from langgraph.types import Command, StreamMode
 from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
-from terllm.middleware import FreeTierFailover, PlanLines, SessionSummarization, SystemAsString, ToolCallLines
+from terllm.middleware import (
+    FreeTierFailover,
+    NoModelAvailable,
+    PlanLines,
+    SessionSummarization,
+    SystemAsString,
+    ToolCallLines,
+)
 from terllm.state import State
 from terllm.tools import change_tools, folder_tools
 
 MODEL_CALL_LIMIT = 15
 TOOL_CALL_LIMIT = 30
+TASK_CALL_LIMIT = 3
 
 _PROMPT = """You are TerLLM, a coding assistant in the user's terminal. You were started in the folder of the \
 user's project, and your tools {tools}.
@@ -88,13 +106,20 @@ Rules:
 - {changes}
 - Say so plainly when you are unsure or could not find something; never invent APIs, files or facts.
 - Prefer a short, direct answer; quote code only when it helps.
-- Write plain text or Markdown that reads well in a terminal."""
+- Write plain text or Markdown that reads well in a terminal.{delegate}"""
+
+_DELEGATE = (
+    "\n- Hand a part of the work that needs a lot of reading, such as surveying a module, to `task`: it reads in a "
+    "fresh context and gives back only its answer, which keeps yours small."
+)
 
 SYSTEM_PROMPT = _PROMPT.format(
     tools="read and search the files in it",
     goal="answer the user's question about the code in this folder",
     changes="You can read and search, but not change files or run commands.",
+    delegate=_DELEGATE,
 )
+SUBAGENT_PROMPT = SYSTEM_PROMPT.removesuffix(_DELEGATE)
 CHANGING_PROMPT = _PROMPT.format(
     tools="read, search and edit the files in it and run shell commands there",
     goal="do what the user asks with the code in this folder, or answer their question about it,",
@@ -102,6 +127,7 @@ CHANGING_PROMPT = _PROMPT.format(
         "Change only what the task needs, and read a file before you edit it. The user approves every edit and "
         "command before it runs; when they refuse one, do not repeat it: try another way or ask what they want."
     ),
+    delegate=_DELEGATE,
 )
 
 TODO_PROMPT = """## To-do list
@@ -137,6 +163,8 @@ def build_agent(
     refused: dict[str, str] | None = None,
     answered: Callable[[ModelId], None] | None = None,
     can_change: bool = False,
+    delegate: bool = True,
+    noticed: set[str] | None = None,
 ) -> CompiledStateGraph:
     """The agent over `models` in priority order, working in the folder `root`, with its own `FreeTierFailover` for
     as long as it lives.
@@ -145,18 +173,41 @@ def build_agent(
     `FreeTierFailover`, so the providers that refused their key stay skipped, and so is `answered`, which receives the
     model of each model call that succeeded. With `can_change`, it can also edit files and run commands, each after an
     approval, which needs the `checkpointer`, and keeps a to-do list. Raises `KeysError` when no provider in `models`
-    has a key. Without `root`, it has no tools and no system prompt, and cannot take `can_change`.
+    has a key. Without `root`, it has no tools and no system prompt, and cannot take `can_change`. With `root` and
+    `delegate`, it also gets `task`, whose subagents are built here with neither and share `refused` and the notices
+    already sent (`noticed`); without `delegate`, it cannot take `can_change` either.
     """
+    refused = {} if refused is None else refused
+    noticed = set() if noticed is None else noticed
     tools = folder_tools(root) if root is not None else []
+    delegation = []
+    if root is not None and delegate:
+        tools.append(
+            _task(
+                lambda: build_agent(
+                    models,
+                    chat_model,
+                    state,
+                    catalog,
+                    clock,
+                    notify,
+                    root,
+                    refused=refused,
+                    delegate=False,
+                    noticed=noticed,
+                )
+            )
+        )
+        delegation = [ToolCallLimitMiddleware(tool_name="task", run_limit=TASK_CALL_LIMIT, exit_behavior="continue")]
     approval, planning = [], []
     first_model = _first_with_key(models, chat_model)
-    failover = FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered)
+    failover = FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered, noticed)
     summarization = []
     middleware_tools = []
-    system_prompt = CHANGING_PROMPT if can_change else SYSTEM_PROMPT
+    system_prompt = CHANGING_PROMPT if can_change else SYSTEM_PROMPT if delegate else SUBAGENT_PROMPT
     if can_change:
-        if root is None:
-            raise ValueError("An agent that changes files needs the folder it works in.")
+        if root is None or not delegate:
+            raise ValueError("An agent that changes files needs the folder it works in and `task`.")
         changes = change_tools(root)
         tools += changes
         approval = [
@@ -188,6 +239,7 @@ def build_agent(
         *approval,
         ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),
         ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="error"),
+        *delegation,
         *planning,
         *summarization,
         failover,
@@ -198,7 +250,8 @@ def build_agent(
         tools=tools,
         system_prompt=system_prompt if root is not None else None,
         middleware=middleware,
-        checkpointer=checkpointer,
+        # A subagent keeps nothing: `None` would make it write its run into the main agent's checkpointer.
+        checkpointer=checkpointer if delegate else False,
     )
 
 
@@ -268,6 +321,21 @@ def ask(
     `CallLimitReached` when the agent stops at a call limit.
     """
     return answer(build_agent(models, chat_model, state, catalog, clock, notify, root), prompt)
+
+
+def _task(subagent: Callable[[], CompiledStateGraph]) -> BaseTool:
+    """`task`, which answers one description with a fresh read-only agent from `subagent`."""
+
+    @tool
+    def task(description: str) -> str:
+        """Hand one part of the work to a helper that reads and searches the folder in a fresh context and returns
+        only its answer. Describe the part fully: the helper sees nothing of this conversation."""
+        try:
+            return answer(subagent(), description)
+        except (CallLimitReached, NoModelAvailable) as error:
+            return str(error)
+
+    return task
 
 
 def _first_with_key(models: Sequence[ModelId], chat_model: Callable[[ModelId], BaseChatModel]) -> BaseChatModel:
