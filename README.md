@@ -72,7 +72,10 @@ terllm ask < question.txt                     # without an argument, or with -, 
 
 The agent reads files and searches them by name and by text, only inside the folder it was started in. With `ask`
 it never changes files or runs commands. Each tool call shows one line on stderr, such as `read_file src/app.py`,
-with no file contents. The answer goes to stdout, and the tool lines and notices about models switching go to stderr, so
+with no file contents. For a part that needs a lot of reading, such as surveying a module, the agent can hand it to a
+subagent with `task`: it reads and searches in a fresh context, with the same models, failover and call limits, and
+only its answer comes back (shown as `task <description>`). A subagent never changes anything and cannot start one of
+its own. The answer goes to stdout, and the tool lines and notices about models switching go to stderr, so
 `answer.txt` holds only the answer. `ask` exits with 0 when it answered, 1 when no key is set or the config is invalid,
 2 when the question is empty, 3 when no model is available right now (the message says until when) and 4 when it
 stopped at a call limit.

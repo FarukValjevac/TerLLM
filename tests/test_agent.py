@@ -670,3 +670,90 @@ def test_ask_fails_over_from_a_model_that_would_have_failed_mid_stream(tmp_path)
 
     assert answer == "Whole answer."
     assert notices == [f"{GEMINI}: rate limited until 09:02:00 UTC. Using {OPENROUTER}."]
+
+
+SURVEY = calling(tool_call("task", description="Survey  main.py\nand say what it does."))
+
+
+def task_result(messages) -> str:
+    [result] = [message for message in messages if isinstance(message, ToolMessage) and message.name == "task"]
+    return result.content
+
+
+def test_the_agent_hands_a_part_to_a_subagent_and_uses_its_answer(tmp_path):
+    """One scripted model serves both agents in turn: the main one, the subagent's two calls, the main one again."""
+    (tmp_path / "project").mkdir()
+    (tmp_path / "project" / "main.py").write_text("print('hello')\n")
+    replies = [SURVEY, calling(tool_call("read_file", path="main.py")), "It prints hello.", "main.py prints hello."]
+    model = FakeChatModel(messages=iter(replies))
+
+    answer, notices = ask(tmp_path, lambda model_id: model)
+
+    assert answer == "main.py prints hello."
+    assert notices == ["task Survey main.py and say what it does.", "read_file main.py"]
+    main, sub, _, last = model.calls
+    assert main[0].content == agent.SYSTEM_PROMPT
+    assert [message.content for message in sub] == [agent.SUBAGENT_PROMPT, "Survey  main.py\nand say what it does."]
+    assert task_result(last) == "It prints hello."
+
+
+def test_a_subagent_fails_over_like_the_main_agent(tmp_path):
+    """Both agents share the state, so the main agent's next call skips the limited model too, with its own notice."""
+    gemini = FakeChatModel(messages=iter([SURVEY, rate_limited()]))
+    openrouter = FakeChatModel(messages=iter(["From the second model.", "Done."]))
+    models = {GEMINI: gemini, OPENROUTER: openrouter}
+
+    answer, notices = ask(tmp_path, models.__getitem__)
+
+    assert answer == "Done."
+    assert task_result(openrouter.calls[-1]) == "From the second model."
+    switch = f"{GEMINI}: rate limited until 09:02:00 UTC. Using {OPENROUTER}."
+    assert notices == ["task Survey main.py and say what it does.", switch, switch]
+
+
+def test_a_subagent_over_its_call_limit_returns_the_limit_message_and_the_main_run_goes_on(tmp_path):
+    loops = (calling(tool_call("glob_search", turn, pattern="*")) for turn in range(agent.MODEL_CALL_LIMIT))
+    model = FakeChatModel(messages=iter([SURVEY, *loops, "Done."]))
+
+    answer, _ = ask(tmp_path, lambda model_id: model)
+
+    assert answer == "Done."
+    assert task_result(model.calls[-1]) == (
+        f"Stopped: the agent used its {agent.MODEL_CALL_LIMIT} model calls for one question without an answer. "
+        "Ask something narrower."
+    )
+
+
+def test_a_subagent_without_a_model_returns_why_and_the_main_run_goes_on(tmp_path):
+    model = FakeChatModel(messages=iter([SURVEY, unauthorized(), "Done."]))
+
+    answer, _ = ask(tmp_path, lambda model_id: model, models=(GEMINI,))
+
+    assert answer == "Done."
+    assert task_result(model.calls[-1]).startswith("No model is available: gemini")
+
+
+@pytest.mark.parametrize("can_change", [False, True])
+def test_a_subagent_only_reads_and_cannot_start_subagents(tmp_path, can_change):
+    replies = [SURVEY, calling(tool_call("task", 1, description="Again."), EDIT, SHELL), "Cannot.", "Done."]
+    model = FakeChatModel(messages=iter(replies))
+    built, root, _ = changing(tmp_path, model)
+    if not can_change:
+        built = agent.build_agent(
+            [GEMINI], lambda model_id: model, State(tmp_path / "s.json"), Catalog({}), lambda: NOW, [].append, root
+        )
+
+    assert agent.answer(built, "Survey it.", THREAD) == "Done."
+    results = [message for message in model.calls[2] if isinstance(message, ToolMessage)]
+    assert [result.status for result in results] == ["error", "error", "error"]
+    assert not CHANGED["edit_file"](root)
+    assert not CHANGED["shell"](root)
+
+
+def test_a_streamed_answer_shows_only_the_main_agents_text(tmp_path):
+    model = FakeChatModel(messages=iter([SURVEY, "The subagent's answer.", "Done."]))
+    built, _, _ = changing(tmp_path, model)
+    written = []
+
+    assert agent.answer(built, "Survey it.", THREAD, write=written.append) == "Done."
+    assert "".join(written) == "Done."

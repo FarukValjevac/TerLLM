@@ -100,8 +100,8 @@ One module per concern, and one way to do each thing. A module does not reach in
 | `models.py` | The only module with base URLs: one `ChatOpenAI` per provider model, and each provider's model list. |
 | `middleware.py` | `FreeTierFailover` and any other middleware of our own. |
 | `report.py` | What `terllm models` and `terllm status` show, as text or JSON, for the commands and the session. |
-| `tools.py` | Every tool the agent can call. |
-| `agent.py` | `create_agent` with its model, tools, middleware and instructions. |
+| `tools.py` | Every tool the agent can call, but `task`. |
+| `agent.py` | `create_agent` with its model, tools, middleware and instructions, and `task`, which builds a read-only subagent. |
 | `session.py` | The interactive session: the prompt loop, its conversation on a SQLite checkpointer thread per folder, and its output. |
 | `serve.py` | `terllm serve`: the OpenAI-compatible chat completions endpoint on 127.0.0.1, over the agent without tools. |
 
