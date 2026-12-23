@@ -128,6 +128,24 @@ listed as `no key`; one that fails is reported on stderr and the others still li
 its cache and stderr says from when. `terllm models --json` prints the same data as JSON. It exits with 0 when at
 least one provider listed its models, 1 otherwise.
 
+### `terllm serve`
+
+`terllm serve` puts your model order behind an OpenAI-compatible API on `127.0.0.1:8765` (`--port` picks another
+port, `0` a free one), so other tools get the same failover. It listens on 127.0.0.1 only and there is no option to
+listen elsewhere. `POST /v1/chat/completions` takes `system`, `user` and `assistant` messages with text content and
+answers with the model that answered in `model`; the request's own `model` is ignored. TerLLM adds no tools and no
+instructions of its own. `GET /v1/models` lists your order. Streaming and client tools are not supported yet: a
+request with `stream: true` or `tools` gets a 400, as does a malformed one; when no model is available it gets a 503
+with the reason. Notices about models switching go to stderr; Ctrl-C stops it.
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8765/v1", api_key="unused")  # any key: TerLLM uses your own
+reply = client.chat.completions.create(model="auto", messages=[{"role": "user", "content": "Hi"}])
+print(reply.model, reply.choices[0].message.content)
+```
+
 ## What it will do
 
 | Command | What it does | Version |
