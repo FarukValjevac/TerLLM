@@ -170,6 +170,8 @@ def test_the_stored_conversation_never_holds_a_key(memory_keyring, monkeypatch, 
 
     saved = checkpointer.put(config, checkpoint, {}, {})
     checkpointer.put_writes(saved, [("messages", messages)], "task-1")
+    checkpointer.conn.close()
+    checkpointer = open_checkpointer(tmp_path / "sessions.sqlite")
     stored = checkpointer.get_tuple(saved)
     checkpointer.conn.close()
 
