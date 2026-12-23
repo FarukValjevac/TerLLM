@@ -78,8 +78,8 @@ variables. Tasks passed, tasks the model could not take (`unavailable`: rate-lim
 seconds go to `evals/results.json` after each model. It uses your real keys and spends free-tier requests, so it never
 runs in CI or in `uv run pytest`: the maintainer runs it by hand when the default model order changes, before a
 release, or when a change to the prompts or tools could change how well models do.
-It ends by printing the ranking (most tasks passed, then fewer model calls); put it into `DEFAULT_PRIORITY` in the
-same pull request as the new results, or the test that checks the defaults against them fails.
+It ends by printing `DEFAULT_PRIORITY` reordered by the results (most tasks passed, then fewer model calls); paste it
+into `config.py` in the same pull request as the new results, or the test that checks the defaults against them fails.
 
 ## Working with a coding agent
 

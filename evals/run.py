@@ -8,8 +8,8 @@ reference fix in `solution/`. The project is copied to a temporary folder and th
 approved and every shell command refused, so nothing it writes runs unattended. Then `test_check.py` is written into
 the copy and run with pytest; the task passes when it does. Results per model: tasks passed, tasks the model could not
 take (`unavailable`: rate-limited or cooling down), successful model calls and seconds, merged into the file after
-each model. `rank` turns the results into the default model order, and the runner prints it to paste into
-`DEFAULT_PRIORITY`.
+each model. `default_order` turns the results into the default model order, and the runner prints it to paste
+into `DEFAULT_PRIORITY`.
 """
 
 import json
@@ -28,7 +28,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from terllm import agent, keys
 from terllm.catalog import Catalog, load_catalog
-from terllm.config import ConfigError, ModelId, load_config
+from terllm.config import DEFAULT_PRIORITY, ConfigError, ModelId, load_config
 from terllm.files import write_atomic
 from terllm.middleware import NoModelAvailable
 from terllm.models import chat_model, http_client
@@ -112,8 +112,9 @@ def rank(scores: dict[str, dict]) -> list[str]:
 
 def default_order(scores: dict[str, dict], defaults: Sequence[str]) -> list[str]:
     """`defaults` reordered by `rank`: the ranked defaults first, then those without results in their own order.
-    Scored models that are not in `defaults` are left out; adding one is a choice, not a ranking."""
-    ranked = [model for model in rank(scores) if model in defaults]
+    Exact ties keep their order in `defaults`. Scored models that are not in `defaults` are left out; adding one is a
+    choice, not a ranking."""
+    ranked = rank({model: scores[model] for model in defaults if model in scores})
     return ranked + [model for model in defaults if model not in scores]
 
 
@@ -168,7 +169,7 @@ def main(arguments: Sequence[str]) -> None:
         )
     for model in models:
         _notify(f"{model}: {json.dumps(scores[str(model)])}")
-    _notify(f"Ranked: {', '.join(rank(scores))}")
+    _notify(f"DEFAULT_PRIORITY: {', '.join(default_order(scores, DEFAULT_PRIORITY))}")
 
 
 if __name__ == "__main__":

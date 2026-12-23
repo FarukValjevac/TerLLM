@@ -204,6 +204,12 @@ def test_the_default_order_ranks_the_scored_defaults_and_keeps_the_others_after_
     assert run.default_order(scores, ["a", "unscored", "b", "new"]) == ["b", "a", "unscored", "new"]
 
 
+def test_an_exact_tie_keeps_the_order_of_the_defaults():
+    scores = {"second": scored(2, 3), "first": scored(2, 3)}
+
+    assert run.default_order(scores, ["first", "second"]) == ["first", "second"]
+
+
 @pytest.mark.skipif(not run.RESULTS.exists(), reason="no evals/results.json yet: run evals/run.py to rank the models")
 def test_default_priority_follows_the_ranking_in_the_results():
     scores = json.loads(run.RESULTS.read_text())
