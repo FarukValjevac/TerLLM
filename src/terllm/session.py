@@ -20,10 +20,10 @@ The agent can edit files and run commands in the folder `root`, each only after 
 shows it and asks. A command is shown in full with the folder it runs in; an edit as its path and a diff of at most
 `MAX_SHOWN` lines of `MAX_SHOWN_CHARS` characters, every cut marked and counted in the question, where `a` shows the
 whole diff. Everything shown is redacted and its control characters escaped, so it cannot fake lines on the
-terminal. A change a subagent asks for is headed by its task. Only `y` or `yes` approves; anything else, Enter,
-Ctrl-C or Ctrl-D refuses that one change, the agent hears so and the turn goes on: Ctrl-C while the agent works,
-also in a subagent, cancels it. A cancelled turn is rolled back like any other, but the changes already made to
-files stay.
+terminal. A change a subagent asks for is headed by its task, cut as diff lines are. Only `y` or `yes` approves;
+anything else, Enter, Ctrl-C or Ctrl-D refuses that one change, the agent hears so and the turn goes on: Ctrl-C
+while the agent works, also in a subagent, cancels it. A cancelled turn is rolled back like any other, but the
+changes already made to files stay.
 
 Answers are printed as they arrive, word by word, redacted and escaped (`keys.shown`); a model turn that goes on to
 call tools shows its text too. Command output is printed when it is finished. Notices are printed dimmed as they
@@ -373,7 +373,11 @@ class Session:
             # The model's arguments are not checked before the tool runs: any may be missing or of another type.
             name, args = action["name"], {key: str(value) for key, value in action["args"].items()}
             hidden, full = "", []
-            task = f"{shown(description)}: " if (description := action.get("description")) else ""
+            task = ""
+            if description := shown(action.get("description", "")):
+                task = (
+                    f"{description[:MAX_SHOWN_CHARS]}…: " if len(description) > MAX_SHOWN_CHARS else f"{description}: "
+                )
             if name == "edit_file":
                 self._print(f"{task}Edit {shown(args.get('path', ''))}:")
                 old, new = _lines(args.get("old", "")), _lines(args.get("new", ""))

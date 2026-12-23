@@ -114,27 +114,41 @@ Rules:
 - Prefer a short, direct answer; quote code only when it helps.
 - Write plain text or Markdown that reads well in a terminal.{delegate}"""
 
-_DELEGATE = (
-    "\n- Hand a part of the work that needs a lot of reading, such as surveying a module, to `task`: it reads in a "
-    "fresh context and gives back only its answer, which keeps yours small."
-)
 
-SYSTEM_PROMPT = _PROMPT.format(
-    tools="read and search the files in it",
-    goal="answer the user's question about the code in this folder",
-    changes="You can read and search, but not change files or run commands.",
-    delegate=_DELEGATE,
-)
-SUBAGENT_PROMPT = SYSTEM_PROMPT.removesuffix(_DELEGATE)
-CHANGING_PROMPT = _PROMPT.format(
-    tools="read, search and edit the files in it and run shell commands there",
-    goal="do what the user asks with the code in this folder, or answer their question about it,",
-    changes=(
-        "Change only what the task needs, and read a file before you edit it. The user approves every edit and "
-        "command before it runs; when they refuse one, do not repeat it: try another way or ask what they want."
-    ),
-    delegate=_DELEGATE,
-)
+def _helper(can_change: bool) -> str:
+    """What a subagent does, as the prompt and `task` tell the agent that starts it."""
+    if can_change:
+        return "reads and searches the folder, edits files and runs commands there after the user approves each change"
+    return "reads and searches the folder"
+
+
+def _prompt(can_change: bool, delegate: bool) -> str:
+    """The instructions of an agent that changes files or only reads, and that can start subagents or is one."""
+    delegation = (
+        "\n- Hand a part of the work that needs a lot of reading or many steps, such as surveying a module, to "
+        f"`task`: it works in a fresh context, {_helper(can_change)}, and gives back only its answer, which keeps "
+        "yours small."
+    )
+    if not can_change:
+        return _PROMPT.format(
+            tools="read and search the files in it",
+            goal="answer the user's question about the code in this folder",
+            changes="You can read and search, but not change files or run commands.",
+            delegate=delegation if delegate else "",
+        )
+    return _PROMPT.format(
+        tools="read, search and edit the files in it and run shell commands there",
+        goal="do what the user asks with the code in this folder, or answer their question about it,",
+        changes=(
+            "Change only what the task needs, and read a file before you edit it. The user approves every edit and "
+            "command before it runs; when they refuse one, do not repeat it: try another way or ask what they want."
+        ),
+        delegate=delegation if delegate else "",
+    )
+
+
+SYSTEM_PROMPT = _prompt(can_change=False, delegate=True)
+CHANGING_PROMPT = _prompt(can_change=True, delegate=True)
 
 TODO_PROMPT = """## To-do list
 
@@ -202,7 +216,8 @@ def build_agent(
                     can_change=can_change,
                     delegate=False,
                     noticed=noticed,
-                )
+                ),
+                can_change,
             )
         )
         delegation = [ToolCallLimitMiddleware(tool_name="task", run_limit=TASK_CALL_LIMIT, exit_behavior="continue")]
@@ -211,9 +226,7 @@ def build_agent(
     failover = FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered, noticed)
     summarization = []
     middleware_tools = []
-    system_prompt = CHANGING_PROMPT if can_change else SYSTEM_PROMPT
-    if not delegate:
-        system_prompt = system_prompt.removesuffix(_DELEGATE)
+    system_prompt = _prompt(can_change, delegate)
     if can_change:
         if root is None:
             raise ValueError("An agent that changes files needs the folder it works in.")
@@ -236,7 +249,7 @@ def build_agent(
             todo,
             SystemAsString(),
         ]
-    if checkpointer is not None and delegate:
+    if checkpointer is not None:
         contexts = [
             info.context
             for model in models
@@ -350,13 +363,17 @@ def ask(
     return answer(build_agent(models, chat_model, state, catalog, clock, notify, root), prompt)
 
 
-def _task(subagent: Callable[[], CompiledStateGraph]) -> BaseTool:
-    """`task`, which answers one description with a fresh read-only agent from `subagent`."""
+def _task(subagent: Callable[[], CompiledStateGraph], can_change: bool) -> BaseTool:
+    """`task`, which answers one description with a fresh agent from `subagent`, one that changes files with
+    `can_change` and one that only reads otherwise."""
 
-    @tool
+    @tool(
+        description=(
+            f"Hand one part of the work to a helper in a fresh context: it {_helper(can_change)}, then returns only "
+            "its answer. Describe the part fully: the helper sees nothing of this conversation."
+        )
+    )
     def task(description: str) -> str:
-        """Hand one part of the work to a helper that reads and searches the folder in a fresh context and returns
-        only its answer. Describe the part fully: the helper sees nothing of this conversation."""
         try:
             return answer(subagent(), description)
         except (CallLimitReached, NoModelAvailable) as error:

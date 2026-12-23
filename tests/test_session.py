@@ -34,7 +34,7 @@ from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.limits import Failure, FailureKind
 from terllm.middleware import FreeTierFailover, NoModelAvailable, SessionSummarization
-from terllm.session import COMMANDS, Session, database_path, open_checkpointer
+from terllm.session import COMMANDS, MAX_SHOWN_CHARS, Session, database_path, open_checkpointer
 from terllm.state import State
 from terllm.tools import change_tools, folder_tools
 
@@ -1319,3 +1319,15 @@ def test_ctrl_c_in_a_subagent_cancels_the_whole_turn_but_its_change_stays(tmp_pa
         ("AIMessage", "Hello."),
         ("HumanMessage", "How are you?"),
     ]
+
+
+def test_a_long_task_is_cut_in_the_heading_so_the_change_stays_in_view(tmp_path):
+    (tmp_path / "notes.txt").write_text("hello\n")
+    description = "Change it " * 40
+    replies = [calling("task", description=description), AIMessage("", tool_calls=[EDIT]), "Its answer.", "Done."]
+    chat = Chat(tmp_path, {GEMINI: replies})
+
+    chat.type(f"Change hello to bye.\ry\r{CTRL_D}")
+
+    task = f"task {description}".strip()
+    assert chat.printed[1] == f"{task[:MAX_SHOWN_CHARS]}…: Edit notes.txt:"
