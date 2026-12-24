@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/FarukValjevac/TerLLM/compare/v0.7.0...v0.8.0) (2026-12-24)
+
+
+### Features
+
+* try paid models from the config after every free one ([#161](https://github.com/FarukValjevac/TerLLM/issues/161)) ([e52eb8e](https://github.com/FarukValjevac/TerLLM/commit/e52eb8e253deae973c7ee45b5f490dca11b13628))
+
 ## [0.7.0](https://github.com/FarukValjevac/TerLLM/compare/v0.6.4...v0.7.0) (2026-12-24)
 
 
