@@ -43,3 +43,28 @@ jobs:
             ok=false
           fi
           $ok
+
+  # GitHub does not count the checks of a run started by hand for a pull request, so this reports
+  # the result of "title-and-issue" as a commit status of the same name, which the rule on main accepts.
+  # Only for the open release pull request.
+  report:
+    needs: title-and-issue
+    if: always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-please--')
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read # find the release pull request
+      statuses: write # report the result
+    steps:
+      - name: Report the result on the release pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.title-and-issue.result }}
+        run: |
+          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --jq '.[]
+            | select(.head.sha == env.GITHUB_SHA and .head.ref == env.GITHUB_REF_NAME
+              and .head.repo.full_name == env.GITHUB_REPOSITORY and .user.login == "github-actions[bot]") | .number')
+          [ -n "$number" ] || { echo "$GITHUB_SHA is not the newest commit of an open release pull request"; exit 0; }
+          [ "$RESULT" = success ] && state=success || state=failure
+          gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context="title-and-issue" \
+            -f description="Result in the run started by hand: $RESULT" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
