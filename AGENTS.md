@@ -36,6 +36,8 @@ uv run terllm --version
 - `release-please-config.json`, `.release-please-manifest.json`, `release-please.yml`: the release pull request.
   `release.yml` publishes a published release to PyPI with trusted publishing (no token). Never edit the version or
   `CHANGELOG.md` by hand, and never push a tag. Who may release, and when: "Releases" in CONTRIBUTING.md.
+- `remove-claude-traces.yml` strips attribution lines from new and edited issue, pull request, comment and review texts;
+  `.claude/settings.json` keeps them out of commits.
 - `.github/dependabot.yml`: one grouped pull request a month for Python packages and one for GitHub Actions. Add
   dependencies with `uv add`.
 - `evals/`: coding tasks and `run.py`, which scores real models on them by hand (see CONTRIBUTING.md); never in
