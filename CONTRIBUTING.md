@@ -110,8 +110,8 @@ requests or be closed.
 5. Fill in the pull request form: what and why, how it was tested.
 
 Pull requests are squash merged. A contributor's pull request merges by itself (`merge.yml`) once the maintainer
-approved it and CI is green, unless it changes a workflow: the maintainer merges that one. It must be up to date with
-`main`, and a push after the approval needs a new one.
+approved it and CI is green, unless it changes a workflow: the maintainer merges that one. A push after the approval
+needs a new one.
 The maintainer's agents merge their own work after one review and green CI, without waiting for the maintainer.
 Contributors do not release: see [Releases](#releases).
 
@@ -128,19 +128,21 @@ as current as the latest published release.
 
 ## Releases
 
-A release goes out when the maintainer approves its pull request. Nothing after the merge waits for anyone.
+A release goes out when its pull request is merged. Nothing after the merge waits for anyone.
 
 [release-please](https://github.com/googleapis/release-please) keeps one pull request titled
 `chore: release x.y.z` up to date with every merged `feat:` (next minor version) and `fix:` (next patch
 version): the version in `pyproject.toml`, `uv.lock` and `.release-please-manifest.json`, and `CHANGELOG.md`. A test
 checks that the three versions agree. That is why pull request titles need a prefix: they become the changelog.
 
-Before approving, the maintainer can run `uv run pytest -m live`, worth it when a change touches the providers: smoke
+Before the merge, the maintainer can run `uv run pytest -m live`, worth it when a change touches the providers: smoke
 tests against the real ones (an `ask` per provider, a session edit, a failover). They need both a Gemini and an
 OpenRouter key, in the keychain or the environment, and spend a few free-tier requests. Plain `uv run pytest` and CI
 skip them.
 
-The release pull request merges by itself once the maintainer approved it and every check on it is green. The merge
+The maintainer's agents squash-merge the release pull request once it has been reviewed (the version and the changelog
+match what was merged since the last release) and every check on its newest commit is green, never on a red or running
+one. It also merges by itself once the maintainer approved it and every check is green. The merge
 creates the tag `vX.Y.Z` and the GitHub release, and starts `release.yml`, which publishes to PyPI and Homebrew. Nobody
 pushes a tag by hand.
 
@@ -162,7 +164,7 @@ the same name is there, it fails, and the bottle may be deleted by hand only if 
 Once, before the first release: on pypi.org, add a pending trusted publisher for the project `terllm` with owner
 `FarukValjevac`, repository `TerLLM`, workflow `release.yml` and environment `pypi`. Add `PACKAGES_TOKEN`, a
 fine-grained token with Contents read/write on homebrew-tap only, as a secret of the `pypi` environment. The environment
-has no required reviewers, because the maintainer already approved the release pull request, and allows only `v*` tags.
+has no required reviewers, because the release pull request was already reviewed, and allows only `v*` tags.
 
 ## Reporting issues
 

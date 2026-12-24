@@ -1,6 +1,6 @@
 name: Release pull request
 # Keeps one "chore: release x.y.z" pull request up to date with the merged feat: and fix: commits.
-# Merging it, once the maintainer approved it, creates the tag vX.Y.Z and the GitHub release, and starts release.yml.
+# Merging it, once it is reviewed and green, creates the tag vX.Y.Z and the GitHub release, and starts release.yml.
 on:
   push:
     branches: [main]
