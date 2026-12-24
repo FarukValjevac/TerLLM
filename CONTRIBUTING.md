@@ -155,12 +155,12 @@ attaches the bottles to the GitHub release, and `homebrew-bottle-merge` adds the
 the bottles on both systems, failing if brew builds from source, and runs `brew test` and `terllm --version`.
 Last, `homebrew-publish` pushes the formula to [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap); only this
 job, which runs no package code, sees `PACKAGES_TOKEN`. If a run fails before publishing, fix it and run `release.yml`
-by hand on the tag (Actions, "Run workflow", use workflow from: the tag). If GitHub had no free runner for a job,
-`release-retry.yml` runs the failed jobs again by itself, up to 5 times. If a Homebrew job fails for another reason,
-re-run the failed jobs. Re-running a release that already reached the tap builds new bottles with the next rebuild
-number (`...bottle.1.tar.gz`) and pushes them to the tap; the old bottles stay on the release. `bottle-upload` never
-overwrites a bottle on the release: if one with the same name is there, it fails, and the bottle may be deleted by hand
-only if the tap does not use it.
+by hand on the tag (Actions, "Run workflow", use workflow from: the tag). If every failed job failed only because GitHub
+had no free runner, `release-retry.yml` runs them again by itself, up to 5 times. After that, or if a Homebrew job fails
+for another reason, re-run the failed jobs by hand. Re-running a release that already reached the tap builds new bottles
+with the next rebuild number (`...bottle.1.tar.gz`) and pushes them to the tap; the old bottles stay on the release.
+`bottle-upload` never overwrites a bottle on the release: if one with the same name is there, it fails, and the bottle
+may be deleted by hand only if the tap does not use it.
 
 Once, before the first release: on pypi.org, add a pending trusted publisher for the project `terllm` with owner
 `FarukValjevac`, repository `TerLLM`, workflow `release.yml` and environment `pypi`. Add `PACKAGES_TOKEN`, a

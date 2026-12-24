@@ -25,7 +25,7 @@ jobs:
           run="repos/$GH_REPO/actions/runs/$RUN_ID"
           until [ "$(gh api "$run" --jq .status)" = completed ]; do sleep 10; done
           jobs=$(gh api "$run/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')
           if [ -z "$jobs" ]; then
             echo "No job failed."
             exit 0

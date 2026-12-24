@@ -197,7 +197,7 @@ jobs:
           if-no-files-found: error
 
   # Runs no brew and no package code: it only attaches the bottles to this release, where the formula's root_url
-  # points. It is the only job that can write to this repository.
+  # points. It is the only job that can write this repository's contents.
   bottle-upload:
     needs: homebrew-bottle
     runs-on: ubuntu-latest
