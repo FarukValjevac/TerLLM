@@ -20,4 +20,4 @@ jobs:
   clean:
     runs-on: ubuntu-latest
     steps:
-      - uses: FarukValjevac/remove-claude-traces@main
+      - uses: FarukValjevac/remove-claude-traces@d4e40c66c8055cef921ec19f5c8526a3213cfaf2
