@@ -110,7 +110,8 @@ requests or be closed.
 5. Fill in the pull request form: what and why, how it was tested.
 
 Pull requests are squash merged. A contributor's pull request merges by itself (`merge.yml`) once the maintainer
-approved it and CI is green, unless it changes a workflow: the maintainer merges that one.
+approved it and CI is green, unless it changes a workflow: the maintainer merges that one. It must be up to date with
+`main`, and a push after the approval needs a new one.
 The maintainer's agents merge their own work after one review and green CI, without waiting for the maintainer.
 Contributors do not release: see [Releases](#releases).
 

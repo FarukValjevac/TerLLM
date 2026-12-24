@@ -4,15 +4,17 @@ name: Merge approved pull requests
 # It cannot merge a pull request that changes a workflow either: the maintainer or their agents merge that one.
 on:
   workflow_run:
-    workflows: [Approval, CI, PR guardrail, Dependency review]
+    workflows: [Approval, CI, PR guardrail, Dependency review, Default model catalogue]
     types: [completed]
+  schedule:
+    - cron: '23 * * * *' # hourly, for what starts nothing above, such as a resolved conversation
 permissions: {}
 concurrency:
   group: merge
   cancel-in-progress: false
 jobs:
   merge:
-    if: github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'schedule' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -26,7 +28,6 @@ jobs:
     steps:
       - id: merge
         run: |
-          failed=0
           open=$(gh pr list --base main --limit 100 --json number,headRefOid,isDraft \
             --jq '.[] | select(.isDraft | not) | "\(.number) \(.headRefOid)"')
           while read -r number sha; do
@@ -45,11 +46,9 @@ jobs:
             elif gh pr merge "$number" --squash --match-head-commit "$sha"; then
               echo "merged=true" >> "$GITHUB_OUTPUT"
             else
-              echo "::error title=Merge::#$number is approved and green, but GitHub refused the merge (see above)."
-              failed=1
+              echo "::warning title=Merge::#$number is approved and green, but GitHub refused the merge (see the log)."
             fi
           done <<<"$open"
-          exit "$failed"
       # A merge with GITHUB_TOKEN starts no workflow, so start the ones that run on a push to main.
       - if: always() && steps.merge.outputs.merged == 'true'
         run: |

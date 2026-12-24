@@ -27,8 +27,8 @@ The order matters here, so follow it:
 7. **CI.** Wait with `gh pr checks <pr> --watch` and merge only if that command itself exits 0 (never pipe it). If a
    check fails, read the log (`gh run view --log-failed`), fix, push and wait again. Never merge on red: `--admin`
    in step 8 skips the required checks, so nothing else stops a red merge.
-8. **Merge.** Contributors stop here: once the maintainer approves, the pull request merges by itself (`merge.yml`),
-   and you delete the branch in your fork.
+8. **Merge.** Contributors stop here: once the maintainer approves, the pull request merges by itself (`merge.yml`,
+   except when it changes a workflow), and you delete the branch in your fork.
    For the maintainer's own pull requests, `main` requires a code-owner approval the author cannot give, so the
    maintainer squash-merges on green CI with `gh pr merge <pr> -R FarukValjevac/TerLLM --squash --admin`, never on red,
    deletes the branch locally and on GitHub, ticks the sub-issue's criteria and the ones of
