@@ -1,0 +1,13 @@
+name: Approval
+# Does nothing itself: its end starts merge.yml. A review on a fork's pull request only gets a read-only token, so
+# it cannot merge here.
+on:
+  pull_request_review:
+    types: [submitted]
+permissions: {}
+jobs:
+  approved:
+    if: github.event.review.state == 'approved'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Approved"

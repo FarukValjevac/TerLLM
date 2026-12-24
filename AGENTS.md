@@ -33,6 +33,8 @@ uv run terllm --version
 - `.github/workflows/`: `ci.yml` (job `check`) and `pr-guardrail.yml` (job `title-and-issue`), both required on
   `main`; `dependency-review.yml` fails a pull request that adds a vulnerable dependency (not required, because
   release pull requests do not run it; never merge while it is red).
+- `approval.yml` and `merge.yml`: a pull request merges by itself once the maintainer approved it and its checks are
+  green, except one that changes a workflow.
 - `release-please-config.json`, `.release-please-manifest.json`, `release-please.yml`: the release pull request.
   Merging it starts `release.yml`, which publishes to PyPI with trusted publishing (no token) and to Homebrew. Never
   edit the version or `CHANGELOG.md` by hand, and never push a tag. Who releases, and when: "Releases" in

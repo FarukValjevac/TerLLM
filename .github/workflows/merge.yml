@@ -1,0 +1,52 @@
+name: Merge approved pull requests
+# Runs from main after every approval and check, and squash-merges each open pull request that the maintainer approved
+# and whose checks are all green. GITHUB_TOKEN cannot bypass branch protection, so GitHub refuses anything else.
+# It cannot merge a pull request that changes a workflow either: the maintainer or their agents merge that one.
+on:
+  workflow_run:
+    workflows: [Approval, CI, PR guardrail, Dependency review]
+    types: [completed]
+permissions: {}
+concurrency:
+  group: merge
+  cancel-in-progress: false
+jobs:
+  merge:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the merge
+      pull-requests: write # the merge
+      checks: read # the results
+      actions: write # starts the workflows below
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: merge
+        run: |
+          failed=0
+          approved=$(gh pr list --base main --limit 100 --json number,headRefOid,isDraft,reviewDecision \
+            --jq '.[] | select(.reviewDecision == "APPROVED" and (.isDraft | not)) | "\(.number) \(.headRefOid)"')
+          while read -r number sha; do
+            [ -n "$number" ] || continue
+            # The newest result of each check. Read from the commit: the dispatched checks of the release pull request
+            # are listed only there.
+            results=$(gh api "repos/$GH_REPO/commits/$sha/check-runs?per_page=100" \
+              --jq '.check_runs | group_by(.name)[] | max_by(.id) | .conclusion // "pending"')
+            if [ -z "$results" ] || grep -qvxE 'success|neutral|skipped' <<<"$results"; then
+              echo "#$number is approved, but not every check is green."
+            elif gh pr merge "$number" --squash --match-head-commit "$sha"; then
+              echo "merged=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::error title=Merge::#$number is approved and green, but GitHub refused the merge (see above)."
+              failed=1
+            fi
+          done <<<"$approved"
+          exit "$failed"
+      # A merge with GITHUB_TOKEN starts no workflow, so start the ones that run on a push to main.
+      - if: always() && steps.merge.outputs.merged == 'true'
+        run: |
+          gh workflow run release-please.yml --ref main
+          gh workflow run ci.yml --ref main

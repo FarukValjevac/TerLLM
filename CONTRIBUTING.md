@@ -109,7 +109,8 @@ requests or be closed.
 4. Link the issue with `Closes #<number>`.
 5. Fill in the pull request form: what and why, how it was tested.
 
-Pull requests are squash merged. A contributor's pull request merges after green CI and the maintainer's review.
+Pull requests are squash merged. A contributor's pull request merges by itself (`merge.yml`) once the maintainer
+approved it and CI is green, unless it changes a workflow: the maintainer merges that one.
 The maintainer's agents merge their own work after one review and green CI, without waiting for the maintainer.
 Contributors do not release: see [Releases](#releases).
 
@@ -138,7 +139,7 @@ tests against the real ones (an `ask` per provider, a session edit, a failover).
 OpenRouter key, in the keychain or the environment, and spend a few free-tier requests. Plain `uv run pytest` and CI
 skip them.
 
-The release pull request is merged only after the maintainer approved it, with every check on it green. The merge
+The release pull request merges by itself once the maintainer approved it and every check on it is green. The merge
 creates the tag `vX.Y.Z` and the GitHub release, and starts `release.yml`, which publishes to PyPI and Homebrew. Nobody
 pushes a tag by hand.
 
