@@ -63,8 +63,8 @@ product being built together.
   TerLLM adds.
 - **Use the framework before writing our own.** Retries, call limits, human approval and to-do lists come from
   LangChain's middleware. A sub-issue that needs one of these checks the built-in first.
-- **A question costs at most 15 model calls of its own and 15 per subagent**, with at most 3 `task` calls per
-  question, so 60 in all.
+- **A question costs at most 15 model calls of its own (30 in the session) and 15 per subagent**, with at most 3
+  `task` calls per question, so 60 in all (75 in the session). The last allowed call answers without tools.
 - **`ChatOpenAI` is configured so the middleware sees everything.** `include_response_headers=True` puts the rate-limit
   headers in `response_metadata`; `max_retries=0` lets a 429 reach the middleware with its `Retry-After` instead of
   being retried by the SDK. OpenRouter's errors inside an HTTP 200 are checked by TerLLM itself.

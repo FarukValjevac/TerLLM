@@ -19,7 +19,7 @@ the main run's resume goes on in it; each change it asks for is described as `ta
 subagent only reads and keeps no checkpoints. A subagent's failover notices and tool lines go to the same `notify`,
 each notice sent once for both agents, and its text is not streamed. A run calls `task` at most `TASK_CALL_LIMIT`
 times (`ToolCallLimitMiddleware` for `task`, which answers further calls with an error and lets the run go on), so
-one question costs at most `MODEL_CALL_LIMIT` model calls of its own and as many again per subagent.
+one question costs at most its own model call limit and `MODEL_CALL_LIMIT` per subagent.
 
 `create_agent` needs a model of its own, but the failover replaces it on every call; the first model whose provider
 has a key serves, and finding none means no key is set at all.
@@ -28,8 +28,9 @@ The middleware, outermost first:
 
 - `HumanInTheLoopMiddleware`, with `can_change` only. Listed first so that its check after a model call comes last:
   a turn past the tool call limit stops before the user is asked.
-- `ModelCallLimitMiddleware` stops a run after `MODEL_CALL_LIMIT` model calls. It counts the agent's steps, not the
-  requests: the failover's attempts at other models within one step are one call.
+- `ModelCallLimitMiddleware` stops a run after `model_call_limit` model calls: `MODEL_CALL_LIMIT` for `ask` and
+  subagents, `SESSION_MODEL_CALL_LIMIT` for the session. It counts the agent's steps, not the requests: the
+  failover's attempts at other models within one step are one call.
 - `ToolCallLimitMiddleware` stops a run when its tool calls would pass `TOOL_CALL_LIMIT` (parallel calls count one
   each), before any of them runs.
 - `PlanLines`, with `can_change` only, sends the to-do list to `notify` whenever a model turn changes it. Its check
@@ -43,13 +44,16 @@ The middleware, outermost first:
   no provider depends on array support for the system role.
 - `SessionSummarization`, with a checkpointer and known context limits only, compacts completed turns before the
   next question reaches the failover. Its summary uses that same failover without tools.
+- `LastCall` gives the last allowed model call no tools and asks it to answer from what it has read, so a run at
+  the model call limit ends with that answer; the limit's middleware stays as the hard stop.
 - `FreeTierFailover` wraps every model call.
 - `ToolCallLines` sends one line per tool call but `write_todos` to `notify`, the same `notify` as the failover's
   notices and the plan, so all arrive in the order they happen.
 
 Both limits count per run, that is per question, and raise at the limit (`exit_behavior="error"`); `answer` turns
-that into `CallLimitReached`, whose message says which limit was reached. A run stopped there leaves nothing to keep:
-the session goes back to the turn before, as for any turn that did not finish.
+that into `CallLimitReached`, whose message says which limit was reached (for model calls, only when the last call
+asked for tools anyway). A run stopped there leaves nothing to keep: the session goes back to the turn before, as for
+any turn that did not finish.
 
 `build_agent` is the one way to build it: `ask` builds one per question, the session one per session (and again when
 its models change), with a checkpointer that keeps the conversation, and `terllm serve` one per request without a
@@ -87,6 +91,7 @@ from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.middleware import (
     FreeTierFailover,
+    LastCall,
     NoModelAvailable,
     PlanLines,
     SessionSummarization,
@@ -97,6 +102,7 @@ from terllm.state import State
 from terllm.tools import change_tools, folder_tools
 
 MODEL_CALL_LIMIT = 15
+SESSION_MODEL_CALL_LIMIT = 30
 TOOL_CALL_LIMIT = 30
 TASK_CALL_LIMIT = 3
 
@@ -186,6 +192,7 @@ def build_agent(
     delegate: bool = True,
     noticed: set[str] | None = None,
     paid: Collection[ModelId] = (),
+    model_call_limit: int = MODEL_CALL_LIMIT,
 ) -> CompiledStateGraph:
     """The agent over `models` in priority order, working in the folder `root`, with its own `FreeTierFailover` for
     as long as it lives.
@@ -197,7 +204,7 @@ def build_agent(
     Raises `KeysError` when no provider in `models` has a key. Without `root`, it has no tools and no system prompt,
     and cannot take `can_change`. With `root` and `delegate`, it also gets `task`, whose subagents are built here
     without `delegate`, with the same `can_change` and `paid`, and share `refused` and the notices already sent
-    (`noticed`).
+    (`noticed`), with `MODEL_CALL_LIMIT` model calls each; the agent itself gets `model_call_limit`.
     """
     refused = {} if refused is None else refused
     noticed = set() if noticed is None else noticed
@@ -269,11 +276,12 @@ def build_agent(
                 summarization = [SessionSummarization(first_model, budget, failover, notify)]
     middleware = [
         *approval,
-        ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior="error"),
+        ModelCallLimitMiddleware(run_limit=model_call_limit, exit_behavior="error"),
         ToolCallLimitMiddleware(run_limit=TOOL_CALL_LIMIT, exit_behavior="error"),
         *delegation,
         *planning,
         *summarization,
+        LastCall(model_call_limit),
         failover,
         ToolCallLines(notify),
     ]

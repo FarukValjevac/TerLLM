@@ -33,7 +33,7 @@ from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
 from terllm.limits import Failure, FailureKind
-from terllm.middleware import FreeTierFailover, NoModelAvailable, SessionSummarization
+from terllm.middleware import LAST_CALL_PROMPT, FreeTierFailover, NoModelAvailable, SessionSummarization
 from terllm.session import COMMANDS, MAX_SHOWN_CHARS, Session, database_path, open_checkpointer
 from terllm.state import State
 from terllm.tools import change_tools, folder_tools
@@ -718,10 +718,27 @@ def test_a_call_limit_is_a_dimmed_notice_and_the_session_goes_on(tmp_path):
     chat.models[GEMINI].messages = iter(["Fine."])
     chat.type(f"How are you?\r{CTRL_D}")
 
-    stopped = f"Stopped: the agent used its {agent.MODEL_CALL_LIMIT} model calls for one question without an answer."
+    stopped = (
+        f"Stopped: the agent used its {agent.SESSION_MODEL_CALL_LIMIT} model calls for one question without an answer."
+    )
     assert f"\x1b[0;90m{stopped}" in out.getvalue()
     assert "Fine." in out.getvalue()
     assert conversation(chat.models[GEMINI].calls[-1]) == [("HumanMessage", "How are you?")]
+
+
+def test_the_session_answers_on_its_last_of_30_model_calls(tmp_path):
+    loops = [
+        AIMessage("", tool_calls=[ToolCall(name="glob_search", args={"pattern": "*"}, id=f"call-{turn}")])
+        for turn in range(agent.SESSION_MODEL_CALL_LIMIT - 1)
+    ]
+    chat = Chat(tmp_path, {GEMINI: [*loops, "From what I read."]})
+
+    chat.type(f"Loop.\r{CTRL_D}")
+
+    assert agent.SESSION_MODEL_CALL_LIMIT == 30
+    assert len(chat.models[GEMINI].calls) == 30
+    assert "From what I read." in chat.printed
+    assert chat.models[GEMINI].calls[-1][0].content.endswith(LAST_CALL_PROMPT)
 
 
 def test_the_model_that_answered_is_a_dimmed_line_after_the_answer(tmp_path):
