@@ -136,8 +136,8 @@ Before each release, the maintainer runs `uv run pytest -m live`: smoke tests ag
 per provider, a session edit, a failover). They need both a Gemini and an OpenRouter key, in the keychain or the
 environment, and spend a few free-tier requests. Plain `uv run pytest` and CI skip them.
 
-Merge the release pull request when a release is worth it, the changes in it are reviewed and every check on it is
-green; that creates the tag `vX.Y.Z` and a draft GitHub release. Publishing the draft is the go for PyPI and Homebrew.
+Merge the release pull request when a release is worth it, the changes in it are reviewed, the live tests have passed
+and every check on it is green; that creates the tag `vX.Y.Z` and a draft GitHub release. Publishing the draft is the go for PyPI and Homebrew.
 The maintainer's agents may do both without asking first. Nobody pushes a tag by hand.
 
 Publishing the draft starts `release.yml`. It stops when the tag is not `v` plus the `version` in `pyproject.toml`,
