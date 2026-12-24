@@ -110,6 +110,7 @@ requests or be closed.
 5. Fill in the pull request form: what and why, how it was tested.
 
 Pull requests are squash merged. A contributor's pull request merges after green CI and the maintainer's review.
+The maintainer's agents merge their own work after one review and green CI, without waiting for the maintainer.
 Contributors do not release: see [Releases](#releases).
 
 Never expose a secret: no keys, tokens, `.env` contents, local paths or private data in code, tests, docs, commits,
@@ -125,31 +126,30 @@ as current as the latest published release.
 
 ## Releases
 
-Only the maintainer, or an agent working for them, releases.
+A release goes out when the maintainer approves its pull request. Nothing after the merge waits for anyone.
 
 [release-please](https://github.com/googleapis/release-please) keeps one pull request titled
 `chore: release x.y.z` up to date with every merged `feat:` (next minor version) and `fix:` (next patch
 version): the version in `pyproject.toml`, `uv.lock` and `.release-please-manifest.json`, and `CHANGELOG.md`. A test
 checks that the three versions agree. That is why pull request titles need a prefix: they become the changelog.
 
-Before each release, the maintainer runs `uv run pytest -m live`: smoke tests against the real providers (an `ask`
-per provider, a session edit, a failover). They need both a Gemini and an OpenRouter key, in the keychain or the
-environment, and spend a few free-tier requests. Plain `uv run pytest` and CI skip them.
+Before approving, the maintainer can run `uv run pytest -m live`, worth it when a change touches the providers: smoke
+tests against the real ones (an `ask` per provider, a session edit, a failover). They need both a Gemini and an
+OpenRouter key, in the keychain or the environment, and spend a few free-tier requests. Plain `uv run pytest` and CI
+skip them.
 
-Merge the release pull request when a release is worth it, the changes in it are reviewed, the live tests have passed
-and every check on it is green; that creates the tag `vX.Y.Z` and a draft GitHub release. Publishing the draft is the go
-for PyPI and Homebrew.
-The maintainer's agents may do both without asking first. Nobody pushes a tag by hand.
+The release pull request is merged only after the maintainer approved it, with every check on it green. The merge
+creates the tag `vX.Y.Z` and the GitHub release, and starts `release.yml`, which publishes to PyPI and Homebrew. Nobody
+pushes a tag by hand.
 
-Publishing the draft starts `release.yml`. It stops when the tag is not `v` plus the `version` in `pyproject.toml`,
-runs the tests and builds with `uv build`. The `pypi` environment then waits for the maintainer's approval and
-publishes with PyPI trusted publishing: no token is stored anywhere. Next, `uvx terllm@<version> --version` must work
-on Linux and macOS; it retries for five minutes while PyPI's index catches up. Then `homebrew-formula` writes
+`release.yml` stops when the tag is not `v` plus the `version` in `pyproject.toml`, runs the tests and builds with
+`uv build`. The `publish` job then uploads to PyPI from the `pypi` environment with trusted publishing: no token is
+stored anywhere. Next, `uvx terllm@<version> --version` must work on Linux and macOS; it retries for five minutes while PyPI's index catches up. Then `homebrew-formula` writes
 `Formula/terllm.rb` from the release on PyPI with freshly resolved resources. `homebrew-bottle` builds a bottle of it
 on macOS arm64 (macOS 15) and Linux (Homebrew has no Intel bottles for its dependencies), `bottle-upload`
 attaches the bottles to the GitHub release, and `homebrew-bottle-merge` adds their `bottle do` block to the formula. `homebrew-pour` then installs that formula from
 the bottles on both systems, failing if brew builds from source, and runs `brew test` and `terllm --version`.
-Last, `homebrew-publish` asks for the `pypi` approval once more and pushes the formula to
+Last, `homebrew-publish` pushes the formula to
 [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap); only this job, which runs no package code, sees
 `PACKAGES_TOKEN`. If a run fails before publishing, fix it and run `release.yml` by hand on the tag (Actions, "Run
 workflow", use workflow from: the tag). If only a Homebrew job fails, re-run the failed jobs. Re-running a release
@@ -159,7 +159,8 @@ the same name is there, it fails, and the bottle may be deleted by hand only if 
 
 Once, before the first release: on pypi.org, add a pending trusted publisher for the project `terllm` with owner
 `FarukValjevac`, repository `TerLLM`, workflow `release.yml` and environment `pypi`. Add `PACKAGES_TOKEN`, a
-fine-grained token with Contents read/write on homebrew-tap only, as a secret of the `pypi` environment.
+fine-grained token with Contents read/write on homebrew-tap only, as a secret of the `pypi` environment. The environment
+has no required reviewers, because the maintainer already approved the release pull request.
 
 ## Reporting issues
 
