@@ -39,6 +39,8 @@ uv run terllm --version
   CONTRIBUTING.md.
 - `.github/dependabot.yml`: one grouped pull request a month for Python packages and one for GitHub Actions. Add
   dependencies with `uv add`.
+- `remove-claude-traces.yml` strips attribution lines from new and edited issue, pull request, comment and review texts;
+  `.claude/settings.json` keeps them out of commits and pull requests.
 - `evals/`: coding tasks and `run.py`, which scores real models on them by hand (see CONTRIBUTING.md); never in
   tests or CI.
 - `docs/LEARNINGS.md`: what went wrong and the rule that now prevents it.
