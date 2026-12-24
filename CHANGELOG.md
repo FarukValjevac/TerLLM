@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/FarukValjevac/TerLLM/compare/v0.8.1...v0.8.2) (2026-12-24)
+
+
+### Documentation
+
+* let agents merge a reviewed release pull request ([#175](https://github.com/FarukValjevac/TerLLM/issues/175)) ([f3c5a18](https://github.com/FarukValjevac/TerLLM/commit/f3c5a189b3d18bba398d40fefc0a2b30ac9b95bd))
+
 ## [0.8.1](https://github.com/FarukValjevac/TerLLM/compare/v0.8.0...v0.8.1) (2026-12-24)
 
 
