@@ -81,10 +81,10 @@ product being built together.
   they are code.
 - **Tests never call a model or the network.** Agents run on fake chat models (`GenericFakeChatModel`), HTTP clients
   and the clock are injected, HTTP is answered by `httpx2.MockTransport`, and tests run in UTC.
-- **Releases follow pq-readiness.** release-please keeps one release pull request; publishing its draft release puts
-  the version on PyPI (trusted publishing, no token) and updates `Formula/terllm.rb` in the existing
-  [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap). macOS and Linux only. The maintainer, or an
-  agent working for them, merges the release pull request and publishes once the review and every check have passed.
+- **Releases follow pq-readiness.** release-please keeps one release pull request; merging it puts the
+  version on PyPI (trusted publishing, no token) and updates `Formula/terllm.rb` in the existing
+  [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap). macOS and Linux only. The release pull request is
+  merged once the maintainer approved it and every check has passed.
   The first release, v0.1.0, comes once US-04 and US-05 are done: before that,
   there is nothing worth installing.
 

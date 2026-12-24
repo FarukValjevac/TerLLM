@@ -1,6 +1,6 @@
 name: Release pull request
 # Keeps one "chore: release x.y.z" pull request up to date with the merged feat: and fix: commits.
-# Merging it creates the tag vX.Y.Z and a draft GitHub release. Who does that, and when: CONTRIBUTING.md, Releases.
+# Merging it, once the maintainer approved it, creates the tag vX.Y.Z and the GitHub release, and starts release.yml.
 on:
   push:
     branches: [main]
@@ -13,17 +13,25 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # the release branch, the tag and the draft release
+      contents: write # the release branch, the tag and the release
       pull-requests: write # the release pull request
       issues: write # its autorelease labels
-      actions: write # starts the required checks below
+      actions: write # starts the required checks and release.yml below
     steps:
       - id: release
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      # A pull request opened with GITHUB_TOKEN starts no workflows, so dispatch the checks explicitly.
+      # A release created with GITHUB_TOKEN starts no workflow, so start publishing on its tag.
+      - name: Publish the release
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh workflow run release.yml -R "$REPO" --ref "$TAG"
+      # A pull request opened with GITHUB_TOKEN starts no workflows either, so dispatch the checks explicitly.
       # A dispatched guardrail passes only on this branch when started from here (see pr-guardrail.yml).
       - name: Run checks on the release pull request
         if: steps.release.outputs.pr != ''

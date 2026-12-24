@@ -6,8 +6,6 @@
       "package-name": "terllm",
       "include-component-in-tag": false,
       "bump-minor-pre-major": true,
-      "draft": true,
-      "force-tag-creation": true,
       "pull-request-title-pattern": "chore: release ${version}",
       "extra-files": [
         {
