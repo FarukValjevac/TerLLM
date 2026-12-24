@@ -35,7 +35,7 @@ uv run terllm --version
   release pull requests do not run it; never merge while it is red).
 - `release-please-config.json`, `.release-please-manifest.json`, `release-please.yml`: the release pull request.
   `release.yml` publishes a published release to PyPI with trusted publishing (no token). Never edit the version or
-  `CHANGELOG.md` by hand, and never merge the release pull request or publish a release.
+  `CHANGELOG.md` by hand, and never push a tag. Who may release, and when: "Releases" in CONTRIBUTING.md.
 - `.github/dependabot.yml`: one grouped pull request a month for Python packages and one for GitHub Actions. Add
   dependencies with `uv add`.
 - `evals/`: coding tasks and `run.py`, which scores real models on them by hand (see CONTRIBUTING.md); never in
@@ -78,7 +78,7 @@ uv run terllm --version
 - Green checks are not a review. Before opening a pull request, read the diff against these standards.
 - Never `git commit --no-verify`.
 - Keep Markdown short. Code over documents.
-- Only the maintainer tags or releases.
+- Only the maintainer, or an agent working for them, releases, and only once the review and every check have passed.
 
 ## Traps
 

@@ -1,6 +1,6 @@
 name: Release pull request
 # Keeps one "chore: release x.y.z" pull request up to date with the merged feat: and fix: commits.
-# Merging it creates the tag vX.Y.Z and a draft GitHub release. Only the maintainer merges it and publishes the draft.
+# Merging it creates the tag vX.Y.Z and a draft GitHub release. Who does that, and when: CONTRIBUTING.md, Releases.
 on:
   push:
     branches: [main]

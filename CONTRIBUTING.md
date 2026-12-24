@@ -109,8 +109,8 @@ requests or be closed.
 4. Link the issue with `Closes #<number>`.
 5. Fill in the pull request form: what and why, how it was tested.
 
-Pull requests are squash merged. A contributor's pull request merges after green CI and the maintainer's review. Only
-the maintainer releases: see [Releases](#releases).
+Pull requests are squash merged. A contributor's pull request merges after green CI and the maintainer's review.
+Contributors do not release: see [Releases](#releases).
 
 Never expose a secret: no keys, tokens, `.env` contents, local paths or private data in code, tests, docs, commits,
 issues or pasted logs. If you find one, report it privately as [SECURITY.md](SECURITY.md) describes.
@@ -125,8 +125,10 @@ as current as the latest published release.
 
 ## Releases
 
-Only the maintainer releases. [release-please](https://github.com/googleapis/release-please) keeps one pull request
-titled `chore: release x.y.z` up to date with every merged `feat:` (next minor version) and `fix:` (next patch
+Only the maintainer, or an agent working for them, releases.
+
+[release-please](https://github.com/googleapis/release-please) keeps one pull request titled
+`chore: release x.y.z` up to date with every merged `feat:` (next minor version) and `fix:` (next patch
 version): the version in `pyproject.toml`, `uv.lock` and `.release-please-manifest.json`, and `CHANGELOG.md`. A test
 checks that the three versions agree. That is why pull request titles need a prefix: they become the changelog.
 
@@ -134,9 +136,9 @@ Before each release, the maintainer runs `uv run pytest -m live`: smoke tests ag
 per provider, a session edit, a failover). They need both a Gemini and an OpenRouter key, in the keychain or the
 environment, and spend a few free-tier requests. Plain `uv run pytest` and CI skip them.
 
-The maintainer merges the release pull request when a release is worth it; that creates the tag `vX.Y.Z` and a draft
-GitHub release. Publishing the draft is the go for PyPI and Homebrew. Agents never merge the release pull request,
-publish a release or push a tag.
+Merge the release pull request when a release is worth it, the changes in it are reviewed and every check on it is
+green; that creates the tag `vX.Y.Z` and a draft GitHub release. Publishing the draft is the go for PyPI and Homebrew.
+The maintainer's agents may do both without asking first. Nobody pushes a tag by hand.
 
 Publishing the draft starts `release.yml`. It stops when the tag is not `v` plus the `version` in `pyproject.toml`,
 runs the tests and builds with `uv build`. The `pypi` environment then waits for the maintainer's approval and
