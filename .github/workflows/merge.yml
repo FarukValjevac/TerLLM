@@ -27,10 +27,15 @@ jobs:
       - id: merge
         run: |
           failed=0
-          approved=$(gh pr list --base main --limit 100 --json number,headRefOid,isDraft,reviewDecision \
-            --jq '.[] | select(.reviewDecision == "APPROVED" and (.isDraft | not)) | "\(.number) \(.headRefOid)"')
+          open=$(gh pr list --base main --limit 100 --json number,headRefOid,isDraft \
+            --jq '.[] | select(.isDraft | not) | "\(.number) \(.headRefOid)"')
           while read -r number sha; do
             [ -n "$number" ] || continue
+            # The commit of the maintainer's latest verdict, if it is an approval. A newer push needs a new one.
+            approved=$(gh api "repos/$GH_REPO/pulls/$number/reviews?per_page=100" --jq '[.[]
+              | select(.user.login == env.GITHUB_REPOSITORY_OWNER and .state != "COMMENTED")] | last
+              | select(.state == "APPROVED") | .commit_id')
+            [ "$approved" = "$sha" ] || continue
             # The newest result of each check. Read from the commit: the dispatched checks of the release pull request
             # are listed only there.
             results=$(gh api "repos/$GH_REPO/commits/$sha/check-runs?per_page=100" \
@@ -43,7 +48,7 @@ jobs:
               echo "::error title=Merge::#$number is approved and green, but GitHub refused the merge (see above)."
               failed=1
             fi
-          done <<<"$approved"
+          done <<<"$open"
           exit "$failed"
       # A merge with GITHUB_TOKEN starts no workflow, so start the ones that run on a push to main.
       - if: always() && steps.merge.outputs.merged == 'true'
