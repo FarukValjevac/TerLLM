@@ -31,7 +31,25 @@ PRIORITY = (A, B, C)
     ],
 )
 def test_options_combine_exclude_then_prefer_then_pin(prefer, exclude, pin, expected):
-    assert Config(PRIORITY, prefer, exclude, pin).models() == expected
+    assert Config(PRIORITY, prefer, exclude, pin=pin).models() == expected
+
+
+@pytest.mark.parametrize(
+    ("prefer", "exclude", "paid", "pin", "expected"),
+    [
+        pytest.param((), (), (D,), None, [A, B, C, D], id="paid-comes-after-every-free-model"),
+        pytest.param((D,), (), (D,), None, [A, B, C, D], id="a-preferred-paid-model-still-comes-last"),
+        pytest.param((), (), (B, D), None, [A, C, B, D], id="a-paid-model-in-the-priority-moves-to-the-end"),
+        pytest.param((), (D,), (D,), None, [A, B, C], id="exclude-wins-over-paid"),
+        pytest.param((), (), (D,), A, [A], id="pin-wins-over-paid"),
+    ],
+)
+def test_paid_models_come_after_every_free_one(prefer, exclude, paid, pin, expected):
+    assert Config(PRIORITY, prefer, exclude, paid, pin).models() == expected
+
+
+def test_paid_models_alone_are_enough():
+    assert Config((), paid=(D,)).models() == [D]
 
 
 def test_a_model_listed_twice_is_used_once_at_its_first_place():
@@ -103,15 +121,18 @@ def test_every_field_is_read(tmp_path):
             "priority": ["gemini/a", "openrouter/vendor/b:free"],
             "prefer": ["gemini/c"],
             "exclude": ["openrouter/vendor/d:free"],
+            "paid": ["openrouter/vendor/paid"],
             "pin": "gemini/a",
         },
     )
-    assert config.load_config(path) == Config((A, B), (C,), (D,), A)
+    assert config.load_config(path) == Config((A, B), (C,), (D,), (ModelId("openrouter", "vendor/paid"),), A)
 
 
 def test_an_unknown_field_is_named(tmp_path):
     path = _write(tmp_path, {"priority": ["gemini/a"], "priorty": ["gemini/a"]})
-    with pytest.raises(ConfigError, match=r"Unknown field 'priorty'.*Known fields: priority, prefer, exclude, pin"):
+    with pytest.raises(
+        ConfigError, match=r"Unknown field 'priorty'.*Known fields: priority, prefer, exclude, paid, pin"
+    ):
         config.load_config(path)
 
 

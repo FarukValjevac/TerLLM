@@ -32,7 +32,7 @@ def start(tmp_path, loopback):
     """Start `terllm serve` on a free port in a thread over fake models; returns a client and the notices."""
     servers, clients = [], []
 
-    def run(fakes: dict[ModelId, FakeChatModel | Exception]):
+    def run(fakes: dict[ModelId, FakeChatModel | Exception], paid: tuple[ModelId, ...] = ()):
         def chat_model(model):
             fake = fakes[model]
             if isinstance(fake, Exception):
@@ -41,7 +41,7 @@ def start(tmp_path, loopback):
 
         notices: list[str] = []
         server = serve.make_server(
-            0, list(fakes), chat_model, State(tmp_path / "state.json"), Catalog({}), lambda: NOW, notices.append
+            0, list(fakes), chat_model, State(tmp_path / "state.json"), Catalog({}), lambda: NOW, notices.append, paid
         )
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         servers.append(server)
@@ -58,6 +58,20 @@ def start(tmp_path, loopback):
 
 def chat(client, **body):
     return client.post("/chat/completions", json={"model": "any", **body})
+
+
+def test_a_paid_model_that_answers_is_announced(start):
+    paid = ModelId("openrouter", "vendor/paid")
+    client, notices = start(
+        {
+            GEMINI: FakeChatModel(messages=iter([rate_limited()])),
+            paid: FakeChatModel(messages=iter([AIMessage("Hi.")])),
+        },
+        (paid,),
+    )
+
+    assert chat(client, messages=[{"role": "user", "content": "Hi"}]).json()["model"] == str(paid)
+    assert "Answered by the paid model openrouter/vendor/paid." in notices
 
 
 def test_a_limited_model_fails_over_and_the_answer_names_the_model_that_answered(start):

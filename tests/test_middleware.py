@@ -17,7 +17,7 @@ from terllm import middleware
 from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
-from terllm.limits import DEFAULT_WAIT, MODEL_GONE_COOLDOWN, TRANSIENT_COOLDOWN, FailureKind
+from terllm.limits import DEFAULT_WAIT, MODEL_GONE_COOLDOWN, TRANSIENT_COOLDOWN, Failure, FailureKind
 from terllm.middleware import FreeTierFailover, NoModelAvailable
 from terllm.state import State
 
@@ -28,6 +28,7 @@ STRONG = ModelId("openrouter", "vendor/strong:free")
 GEMINI = ModelId("gemini", "gemini-middle")
 GEMINI_2 = ModelId("gemini", "gemini-small")
 WEAK = ModelId("openrouter", "vendor/weak:free")
+PAID = ModelId("openrouter", "vendor/paid")
 
 
 @tool
@@ -60,7 +61,7 @@ class Clock:
 class Run:
     """One TerLLM run: a failover over scripted models, a state file in a temporary folder and a fixed clock."""
 
-    def __init__(self, tmp_path, scripts, catalog=None, no_key=()):
+    def __init__(self, tmp_path, scripts, catalog=None, no_key=(), paid=()):
         self.clock = Clock()
         self.state = State(tmp_path / "state.json")
         self.notices = []
@@ -78,6 +79,7 @@ class Run:
             self.clock,
             self.notices.append,
             answered=self.answered.append,
+            paid=paid,
         )
         self.agent = create_agent(
             model=FakeChatModel(messages=iter([AssertionError("the agent's own model is never called")])),
@@ -132,6 +134,48 @@ def test_only_a_call_that_succeeds_reports_its_model(tmp_path):
     run.ask()
 
     assert run.answered == [STRONG, GEMINI]
+
+
+def test_a_paid_model_that_answers_is_announced_once_until_another_model_answers(tmp_path):
+    run = Run(
+        tmp_path,
+        {STRONG: [status_error("openrouter_429_rate_limit"), "strong again"], PAID: ["paid"]},
+        paid=(PAID,),
+    )
+
+    assert run.ask() == "paid"
+    assert run.ask() == "paid"
+    assert run.notices == [
+        f"{STRONG}: rate limited until 07:02:00 UTC. Using {PAID}.",
+        f"Answered by the paid model {PAID}.",
+    ]
+
+    run.clock.now = NOW + timedelta(minutes=2, seconds=1)
+    assert run.ask() == "strong again"
+    run.state.record_failure(
+        STRONG, Failure(FailureKind.RATE_LIMITED, run.clock.now + timedelta(hours=1), False, ""), run.clock.now
+    )
+    assert run.ask() == "paid"
+    assert run.notices[-1] == f"Answered by the paid model {PAID}."
+
+
+def test_a_paid_model_refused_for_its_account_leaves_the_providers_free_models_in_use(tmp_path):
+    run = Run(
+        tmp_path,
+        {
+            STRONG: [status_error("openrouter_429_rate_limit"), "strong again"],
+            PAID: [status_error("openrouter_402_no_credits")],
+        },
+        paid=(PAID,),
+    )
+
+    with pytest.raises(NoModelAvailable):
+        run.ask()
+    run.clock.now = NOW + timedelta(minutes=2, seconds=1)
+
+    assert run.ask() == "strong again"
+    assert run.calls(PAID) == 1
+    assert run.state.cooldown(PAID, run.clock.now) is None
 
 
 def test_a_cooldown_from_an_earlier_run_is_announced_once_and_the_model_not_called(tmp_path):

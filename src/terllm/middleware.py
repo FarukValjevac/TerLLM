@@ -5,7 +5,7 @@ message as one string; and `LastCall`, which makes a run's last allowed model ca
 They send notices to `notify`, one line each, as they are: the `notify` that shows them redacts them and escapes
 their control characters with `keys.shown`.
 
-`FreeTierFailover` picks a free model for every model call and moves on when one fails.
+`FreeTierFailover` picks a model for every model call, the free ones before any paid one, and moves on when one fails.
 
 The agent is built with any chat model; this middleware replaces it on every call with the first model in priority
 order that can take the request:
@@ -41,6 +41,10 @@ Every attempt is counted with `State.record_request`. The state is only an optim
 
 Each call that succeeds sends its model to `answered`, so a session can show which model answered last.
 
+Models in `paid` (the config's paid models) cost money: when one answers after another model did, `notify` says so.
+A provider refusing a paid model's call (an OpenRouter account without credits) skips that model for this request
+only, so the provider's free models stay in use.
+
 Each switch sends one notice to `notify`: the model, why it is not used, until when (marked when estimated) and the
 model used instead. A model skipped without being tried (cooling down, too small) is announced once per run, and
 going back to a stronger model is announced too. When no model is left, `NoModelAvailable` says when the earliest
@@ -54,7 +58,7 @@ until TerLLM starts again. It opens no HTTP client and no file itself; it gets t
 and the clock. Only the sync `wrap_model_call` exists: the CLI runs the agent synchronously.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from contextvars import ContextVar
 from datetime import datetime
 from typing import Any
@@ -175,7 +179,7 @@ class FreeTierFailover(AgentMiddleware):
     timezone-aware time. `notify` receives one line per switch. `refused` maps each provider that refused its key to
     why; it is updated in place, so a later instance given the same dict skips them too. `noticed` holds the notices
     already sent, updated in place the same way, so a later instance given the same set does not repeat them.
-    `answered` receives the model of each call that succeeded.
+    `answered` receives the model of each call that succeeded. `paid` holds the models that cost money.
     """
 
     def __init__(
@@ -189,8 +193,10 @@ class FreeTierFailover(AgentMiddleware):
         refused: dict[str, str] | None = None,
         answered: Callable[[ModelId], None] | None = None,
         noticed: set[str] | None = None,
+        paid: Collection[ModelId] = (),
     ) -> None:
         super().__init__()
+        self._paid = paid
         self.models = list(models)
         self._chat_model = chat_model
         self._state = state
@@ -246,6 +252,8 @@ class FreeTierFailover(AgentMiddleware):
                     raise
             else:
                 if (answer := _error_answer(response)) is None:
+                    if model in self._paid and model != self._last_used:
+                        self._notify(f"Answered by the paid model {model}.")
                     self._last_used = model
                     if self._answered and not summary:
                         self._answered(model)
@@ -312,7 +320,7 @@ class FreeTierFailover(AgentMiddleware):
 
     def _fail(self, model: ModelId, failure: Failure) -> str:
         """Keep the failure's effect and return why the model is not used."""
-        if failure.kind is FailureKind.KEY_OR_ACCOUNT:
+        if failure.kind is FailureKind.KEY_OR_ACCOUNT and model not in self._paid:
             self._refused[model.provider] = failure.message
             return f"{failure.message}; not using {model.provider} until TerLLM starts again"
         if failure.cooldown_until is None:

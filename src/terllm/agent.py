@@ -60,7 +60,7 @@ its models change), with a checkpointer that keeps the conversation, and `terllm
 `root`: no tools and no instructions of its own, the conversation and its system messages are the client's.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -191,6 +191,7 @@ def build_agent(
     can_change: bool = False,
     delegate: bool = True,
     noticed: set[str] | None = None,
+    paid: Collection[ModelId] = (),
     model_call_limit: int = MODEL_CALL_LIMIT,
 ) -> CompiledStateGraph:
     """The agent over `models` in priority order, working in the folder `root`, with its own `FreeTierFailover` for
@@ -198,12 +199,12 @@ def build_agent(
 
     With a `checkpointer`, the agent keeps each thread's conversation in it; `refused` is passed to
     `FreeTierFailover`, so the providers that refused their key stay skipped, and so is `answered`, which receives the
-    model of each model call that succeeded. With `can_change`, it can also edit files and run commands, each after an
-    approval, which needs the `checkpointer`, and keeps a to-do list. Raises `KeysError` when no provider in `models`
-    has a key. Without `root`, it has no tools and no system prompt, and cannot take `can_change`. With `root` and
-    `delegate`, it also gets `task`, whose subagents are built here without `delegate`, with the same `can_change`,
-    and share `refused` and the notices already sent (`noticed`), with `MODEL_CALL_LIMIT` model calls each; the agent
-    itself gets `model_call_limit`.
+    model of each model call that succeeded, and `paid`, the models that cost money. With `can_change`, it can also
+    edit files and run commands, each after an approval, which needs the `checkpointer`, and keeps a to-do list.
+    Raises `KeysError` when no provider in `models` has a key. Without `root`, it has no tools and no system prompt,
+    and cannot take `can_change`. With `root` and `delegate`, it also gets `task`, whose subagents are built here
+    without `delegate`, with the same `can_change` and `paid`, and share `refused` and the notices already sent
+    (`noticed`), with `MODEL_CALL_LIMIT` model calls each; the agent itself gets `model_call_limit`.
     """
     refused = {} if refused is None else refused
     noticed = set() if noticed is None else noticed
@@ -224,6 +225,7 @@ def build_agent(
                     can_change=can_change,
                     delegate=False,
                     noticed=noticed,
+                    paid=paid,
                 ),
                 can_change,
             )
@@ -231,7 +233,7 @@ def build_agent(
         delegation = [ToolCallLimitMiddleware(tool_name="task", run_limit=TASK_CALL_LIMIT, exit_behavior="continue")]
     approval, planning = [], []
     first_model = _first_with_key(models, chat_model)
-    failover = FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered, noticed)
+    failover = FreeTierFailover(models, chat_model, state, catalog, clock, notify, refused, answered, noticed, paid)
     summarization = []
     middleware_tools = []
     system_prompt = _prompt(can_change, delegate)
@@ -363,13 +365,14 @@ def ask(
     clock: Callable[[], datetime],
     notify: Callable[[str], None],
     root: Path,
+    paid: Collection[ModelId] = (),
 ) -> str:
     """Answer one prompt about the folder `root` with an agent of its own, which remembers nothing afterwards.
 
     Raises `KeysError` when no provider in `models` has a key, `NoModelAvailable` when no model can answer and
     `CallLimitReached` when the agent stops at a call limit.
     """
-    return answer(build_agent(models, chat_model, state, catalog, clock, notify, root), prompt)
+    return answer(build_agent(models, chat_model, state, catalog, clock, notify, root, paid=paid), prompt)
 
 
 def _task(subagent: Callable[[], CompiledStateGraph], can_change: bool) -> BaseTool:

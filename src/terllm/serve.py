@@ -14,7 +14,7 @@ without a preflight, and the server answers none.
 import json
 import traceback
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -49,12 +49,16 @@ def make_server(
     catalog: Catalog,
     clock: Callable[[], datetime],
     notify: Callable[[str], None],
+    paid: Collection[ModelId] = (),
 ) -> ThreadingHTTPServer:
-    """A server bound to `127.0.0.1:port` (0 picks a free port); the caller runs `serve_forever` and closes it."""
+    """A server bound to `127.0.0.1:port` (0 picks a free port); the caller runs `serve_forever` and closes it. A
+    model in `paid` costs money, and `notify` hears when one answers."""
 
     def complete(body: dict) -> dict:
         answered: list[ModelId] = []
-        built = agent.build_agent(models, chat_model, state, catalog, clock, notify, None, answered=answered.append)
+        built = agent.build_agent(
+            models, chat_model, state, catalog, clock, notify, None, answered=answered.append, paid=paid
+        )
         text = agent.answer(built, _messages(body))
         return {
             "id": f"chatcmpl-{uuid.uuid4().hex}",

@@ -196,6 +196,9 @@ How failover works:
   that request only. A model that the models.dev catalogue says is too small, or has no tool use, is skipped before
   anything is sent.
 - Keys live in your OS keychain or in environment variables, never in a config file or a log.
+- `config.json` in your config folder can set `priority`, `prefer`, `exclude`, `pin` and `paid`. Models in `paid`
+  cost money and are tried only after every free model; a pinned model still runs alone. An OpenRouter model without
+  `:free` is paid with the same key and needs credits on your account. When a paid model answers, TerLLM says so.
 
 > **Privacy:** some free tiers, including Gemini's, may use your prompts to train models. `ask` and the session send
 > the provider the contents of every file the agent reads in your folder (and in the session the output of every
