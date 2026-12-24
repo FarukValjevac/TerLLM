@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/FarukValjevac/TerLLM/compare/v0.8.0...v0.8.1) (2026-12-24)
+
+
+### Documentation
+
+* let reviewed releases go out without the maintainer ([#166](https://github.com/FarukValjevac/TerLLM/issues/166)) ([ceea9be](https://github.com/FarukValjevac/TerLLM/commit/ceea9becdcce3f19b96247e23146e15841b1c48b)), closes [#165](https://github.com/FarukValjevac/TerLLM/issues/165)
+
 ## [0.8.0](https://github.com/FarukValjevac/TerLLM/compare/v0.7.0...v0.8.0) (2026-12-24)
 
 
