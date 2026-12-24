@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/FarukValjevac/TerLLM/compare/v0.6.4...v0.7.0) (2026-12-24)
+
+
+### Features
+
+* answer at the model call limit; 30 calls in the session ([#162](https://github.com/FarukValjevac/TerLLM/issues/162)) ([b8e0673](https://github.com/FarukValjevac/TerLLM/commit/b8e0673ff867cd67e84d2287bd1b4c0dcfc73e65))
+
 ## [0.6.4](https://github.com/FarukValjevac/TerLLM/compare/v0.6.3...v0.6.4) (2026-12-23)
 
 
