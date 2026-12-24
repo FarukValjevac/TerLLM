@@ -25,12 +25,12 @@ The order matters here, so follow it:
    the check output. Post its answer as a pull request comment that starts with "Review (fresh context,
    read-only)". Fix every real problem it finds on the same branch. One review: do not loop.
 7. **CI.** Wait with `gh pr checks <pr> --watch` and merge only if that command itself exits 0 (never pipe it). If a
-   check fails, read the log (`gh run view --log-failed`), fix, push and wait again. Never merge on red: `--admin`
-   in step 8 skips the required checks, so nothing else stops a red merge.
+   check fails, read the log (`gh run view --log-failed`), fix, push and wait again. Never merge on red:
+   GitHub stops a merge only for the required checks, not for the others.
 8. **Merge.** Contributors stop here: once the maintainer approves, the pull request merges by itself (`merge.yml`,
    except when it changes a workflow), and you delete the branch in your fork.
-   For the maintainer's own pull requests, `main` requires a code-owner approval the author cannot give, so the
-   maintainer squash-merges on green CI with `gh pr merge <pr> -R FarukValjevac/TerLLM --squash --admin`, never on red,
+   The maintainer's own pull requests need no approval: on green CI the maintainer or their agent squash-merges with
+   `gh pr merge <pr> -R FarukValjevac/TerLLM --squash`, never on red,
    deletes the branch locally and on GitHub, ticks the sub-issue's criteria and the ones of
    the story it completes, and moves it to Done on the
    [board](https://github.com/users/FarukValjevac/projects/15).

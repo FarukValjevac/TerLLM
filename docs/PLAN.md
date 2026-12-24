@@ -84,7 +84,7 @@ product being built together.
 - **Releases follow pq-readiness.** release-please keeps one release pull request; merging it puts the
   version on PyPI (trusted publishing, no token) and updates `Formula/terllm.rb` in the existing
   [homebrew-tap](https://github.com/FarukValjevac/homebrew-tap). macOS and Linux only. The release pull request is
-  merged once the maintainer approved it and every check has passed.
+  merged once it is reviewed and every check has passed.
   The first release, v0.1.0, comes once US-04 and US-05 are done: before that,
   there is nothing worth installing.
 
