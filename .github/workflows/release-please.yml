@@ -23,7 +23,15 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      # A pull request opened with GITHUB_TOKEN starts no workflows, so dispatch the checks explicitly.
+      # A release created with GITHUB_TOKEN starts no workflow, so start publishing on its tag.
+      - name: Publish the release
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh workflow run release.yml -R "$REPO" --ref "$TAG"
+      # A pull request opened with GITHUB_TOKEN starts no workflows either, so dispatch the checks explicitly.
       # A dispatched guardrail passes only on this branch when started from here (see pr-guardrail.yml).
       - name: Run checks on the release pull request
         if: steps.release.outputs.pr != ''
@@ -36,11 +44,3 @@ jobs:
           gh workflow run ci.yml -R "$REPO" --ref "$branch"
           gh workflow run pr-guardrail.yml -R "$REPO" --ref "$branch"
           gh workflow run default-models.yml -R "$REPO" --ref "$branch"
-      # A release created with GITHUB_TOKEN starts no workflow either, so start publishing on its tag.
-      - name: Publish the release
-        if: steps.release.outputs.release_created == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ steps.release.outputs.tag_name }}
-        run: gh workflow run release.yml -R "$REPO" --ref "$TAG"

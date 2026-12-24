@@ -160,7 +160,7 @@ the same name is there, it fails, and the bottle may be deleted by hand only if 
 Once, before the first release: on pypi.org, add a pending trusted publisher for the project `terllm` with owner
 `FarukValjevac`, repository `TerLLM`, workflow `release.yml` and environment `pypi`. Add `PACKAGES_TOKEN`, a
 fine-grained token with Contents read/write on homebrew-tap only, as a secret of the `pypi` environment. The environment
-has no required reviewers, because the maintainer already approved the release pull request.
+has no required reviewers, because the maintainer already approved the release pull request, and allows only `v*` tags.
 
 ## Reporting issues
 

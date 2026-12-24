@@ -79,8 +79,8 @@ uv run terllm --version
 - Green checks are not a review. Before opening a pull request, read the diff against these standards.
 - Never `git commit --no-verify`.
 - Keep Markdown short. Code over documents.
-- The release pull request is merged only after the maintainer approved it. The maintainer's agents merge other reviewed
-  pull requests with green checks themselves.
+- The release pull request is merged only after the maintainer approved it. The maintainer's agents merge their own
+  other pull requests once reviewed and green; a contributor's needs the maintainer's approval.
 
 ## Traps
 
