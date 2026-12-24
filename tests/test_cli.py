@@ -132,6 +132,18 @@ def test_ask_prints_only_the_answer_on_stdout(ask_server, monkeypatch, args, std
     assert result.stderr == ""
 
 
+def test_ask_says_on_stderr_when_a_paid_model_answered(ask_server, monkeypatch, tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"priority": [], "paid": ["openrouter/vendor/paid"]}))
+    ask_server(NOT_FOUND)
+    monkeypatch.setattr(cli, "chat_model", lambda model, client: FakeChatModel(messages=iter([ANSWER])))
+
+    result = runner.invoke(app, ["ask", "Where is main?"])
+
+    assert result.exit_code == 0
+    assert result.stdout == f"{ANSWER}\n"
+    assert result.stderr == "Answered by the paid model openrouter/vendor/paid.\n"
+
+
 def test_ask_keeps_control_characters_raw_on_stdout(ask_server, monkeypatch):
     raw_answer = "first\thi\x1b]0;pwned\x07\r\u202efake\nsecond line"
     ask_server(NOT_FOUND)

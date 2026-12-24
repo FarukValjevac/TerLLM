@@ -1,14 +1,17 @@
 """Loading `config.json` and resolving it into one ordered list of models.
 
-`config.json` lives in the user config folder and has four optional fields:
+`config.json` lives in the user config folder and has five optional fields:
 
 - `priority`: the models to use, strongest first. Without it, `DEFAULT_PRIORITY` is used.
 - `exclude`: models to remove. Excluding a model that is not in the list does nothing.
 - `prefer`: models to move to the front, in the given order. A preferred model that is not in the list is added.
-- `pin`: one model to use on its own. It overrides the other three fields, even `exclude`.
+- `paid`: models that cost money, tried only after every free model, in the given order. An OpenRouter model without
+  `:free` is paid with the same key and needs credits on the account.
+- `pin`: one model to use on its own. It overrides the other fields, even `exclude`.
 
-They combine in that order: exclude, then prefer, then pin. Exclude wins over prefer. A model listed twice is used
-once, at its first place. Every ID is `provider/model`, split on the first `/` only, and its provider must be known.
+They combine in that order: exclude, then prefer, then paid, then pin. Exclude wins over prefer and paid; a paid
+model listed in `priority` or `prefer` too still comes after every free one. A model listed twice is used once, at
+its first place. Every ID is `provider/model`, split on the first `/` only, and its provider must be known.
 An empty result is an error.
 """
 
@@ -31,7 +34,7 @@ DEFAULT_PRIORITY = (
     "openrouter/z-ai/glm-5.3:free",
     "gemini/gemini-3.5-flash-lite",
 )
-FIELDS = ("priority", "prefer", "exclude", "pin")
+FIELDS = ("priority", "prefer", "exclude", "paid", "pin")
 
 
 class ConfigError(Exception):
@@ -63,15 +66,19 @@ class Config:
     priority: tuple[ModelId, ...] = field(default_factory=_default_priority)
     prefer: tuple[ModelId, ...] = ()
     exclude: tuple[ModelId, ...] = ()
+    paid: tuple[ModelId, ...] = ()
     pin: ModelId | None = None
 
     def models(self) -> list[ModelId]:
         """The models to use, in order (see the module docstring for how the fields combine)."""
         if self.pin:
             return [self.pin]
-        models = [m for m in dict.fromkeys([*self.prefer, *self.priority]) if m not in self.exclude]
+        free = [m for m in dict.fromkeys([*self.prefer, *self.priority]) if m not in self.paid]
+        models = [m for m in dict.fromkeys([*free, *self.paid]) if m not in self.exclude]
         if not models:
-            raise ConfigError("No models left to use: 'priority' is empty or 'exclude' removes every model.")
+            raise ConfigError(
+                "No models left to use: 'priority' and 'paid' are empty or 'exclude' removes every model."
+            )
         return models
 
 

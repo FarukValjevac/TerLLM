@@ -61,7 +61,8 @@ def main(
         typer.echo(ctx.get_help())
         raise typer.Exit(2)
     try:
-        models = load_config().models()
+        config = load_config()
+        models = config.models()
     except ConfigError as error:
         _error(error)
         raise typer.Exit(1) from None
@@ -77,6 +78,7 @@ def main(
             catalog=catalog,
             clock=_clock,
             root=root,
+            paid=config.paid,
         )
         Session(
             models,
@@ -118,17 +120,18 @@ def ask(
     if not prompt.strip():
         raise typer.BadParameter("The question is empty.", param_hint="PROMPT")
     try:
-        models = load_config().models()
+        config = load_config()
         with http_client() as client:
             answer = agent.ask(
                 prompt,
-                models,
+                config.models(),
                 lambda model: chat_model(model, client),
                 State(),
                 load_catalog(client, _clock()),
                 _clock,
                 _notify,
                 Path.cwd(),
+                config.paid,
             )
     except (ConfigError, keys.KeysError) as error:
         _error(error)

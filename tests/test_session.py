@@ -653,6 +653,14 @@ def test_terllm_without_a_command_starts_a_session_and_leaves_with_exit_code_0(t
     assert result.stdout == f"Hello.\n{BY_GEMINI}\n"
 
 
+def test_the_session_says_when_a_paid_model_answered(terminal, tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"priority": [], "paid": [str(GEMINI)]}))
+
+    result = terminal(f"Hi\r{CTRL_D}")
+
+    assert result.stdout == f"Answered by the paid model {GEMINI}.\nHello.\n{BY_GEMINI}\n"
+
+
 def test_models_and_status_in_the_session_print_what_the_commands_print(terminal, tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_clock", lambda: NOW)
     monkeypatch.setattr(cli, "http_client", lambda: httpx2.Client(transport=httpx2.MockTransport(not_found)))
