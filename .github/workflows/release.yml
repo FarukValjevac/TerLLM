@@ -1,5 +1,5 @@
 name: Release
-# Starts when the maintainer publishes the draft release that release-please created with its tag vX.Y.Z. A tag
+# Starts when the draft release that release-please created with its tag vX.Y.Z is published. A tag
 # created with GITHUB_TOKEN starts no workflow, so the trigger is the release, not the tag push. Fallback: run it by
 # hand on the tag (Actions, "Run workflow", use workflow from: the tag). Anything but a matching tag stops in build.
 on:
