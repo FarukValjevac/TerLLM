@@ -1,6 +1,6 @@
 """TerLLM's own middleware: `FreeTierFailover`; `ToolCallLines`, which shows each tool call on a line of its own; and
-`PlanLines`, which shows the agent's to-do list whenever it changes; and `SystemAsString`, which sends the system
-message as one string.
+`PlanLines`, which shows the agent's to-do list whenever it changes; `SystemAsString`, which sends the system
+message as one string; and `LastCall`, which makes a run's last allowed model call answer without tools.
 
 They send notices to `notify`, one line each, as they are: the `notify` that shows them redacts them and escapes
 their control characters with `keys.shown`.
@@ -87,6 +87,10 @@ from terllm.state import State
 
 WRITE_TODOS = "write_todos"
 TODO_MARKERS = {"pending": "[ ]", "in_progress": "[~]", "completed": "[x]"}
+LAST_CALL_PROMPT = (
+    "This is your last model call for this question, and you have no tools left. Answer now from what you have "
+    "read, and say plainly what you could not check."
+)
 
 
 class NoModelAvailable(Exception):
@@ -443,6 +447,25 @@ class SystemAsString(AgentMiddleware):
         if message is not None and not isinstance(message.content, str):
             request = request.override(system_message=SystemMessage(str(message.text)))
         return handler(request)
+
+
+class LastCall(AgentMiddleware):
+    """Takes the tools away from a run's last allowed model call and adds `LAST_CALL_PROMPT` to its system message, so
+    the run ends with an answer instead of at `ModelCallLimitMiddleware` with the same `limit`, whose count of the
+    run's model calls (`run_model_call_count`) it reads. It must come after `SystemAsString` in the middleware list,
+    so the system message it extends is one string.
+    """
+
+    def __init__(self, limit: int) -> None:
+        super().__init__()
+        self.limit = limit
+
+    def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]) -> ModelResponse:
+        if request.state.get("run_model_call_count", 0) < self.limit - 1:
+            return handler(request)
+        system = request.system_message
+        prompt = f"{system.text}\n\n{LAST_CALL_PROMPT}" if system is not None else LAST_CALL_PROMPT
+        return handler(request.override(tools=[], tool_choice=None, system_message=SystemMessage(prompt)))
 
 
 def _plan(todos: list[Todo]) -> list[str]:

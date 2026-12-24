@@ -82,11 +82,13 @@ never changes anything either. The answer goes to stdout, and the tool lines and
 2 when the question is empty, 3 when no model is available right now (the message says until when) and 4 when it
 stopped at a call limit.
 
-Call limits stop an agent that loops: one question gets at most 15 model calls (a failover to the next model within
-one call does not count) and 30 tool calls. At a limit the agent stops without an answer and says which limit it
-reached: `ask` on stderr with exit code 4, the session as a dimmed notice, after which it goes on as if the question
-had not been asked. Ask something narrower to stay under them.
-Each subagent has the same limits of its own, and one question starts at most 3, so it costs at most 60 model calls.
+Call limits stop an agent that loops: one question gets at most 15 model calls in `ask` and 30 in the session (a
+failover to the next model within one call does not count), and 30 tool calls. The last allowed model call gets no
+tools: the agent answers from what it has read and says what it could not check. At the tool call limit the agent
+stops without an answer and says so: `ask` on stderr with exit code 4, the session as a dimmed notice, after which it
+goes on as if the question had not been asked. Ask something narrower to stay under it.
+Each subagent has 15 model calls and 30 tool calls of its own, and one question starts at most 3, so it costs at most
+60 model calls in `ask` and 75 in the session.
 
 `terllm` on its own starts a session: type a question, get the answer, and ask a follow-up; the session remembers
 the conversation, also after you leave: `terllm` started again in the same folder goes on where you left off, each

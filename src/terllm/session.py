@@ -59,7 +59,7 @@ from prompt_toolkit.formatted_text import FormattedText
 from prompt_toolkit.output import Output
 
 from terllm import report
-from terllm.agent import CallLimitReached, answer
+from terllm.agent import SESSION_MODEL_CALL_LIMIT, CallLimitReached, answer
 from terllm.config import ModelId
 from terllm.keys import KeysError, known_keys, redact, shown
 from terllm.middleware import AnswerStopped, NoModelAvailable
@@ -209,11 +209,11 @@ def _prune(checkpointer: Checkpointer, now: datetime) -> None:
 class Session:
     """One conversation over `models` in priority order.
 
-    `build(models, notify=..., checkpointer=..., refused=..., answered=..., can_change=...)` builds the agent
-    (`agent.build_agent` with its other arguments bound). `statuses(models)` returns the models' cooldowns and usage
-    now; `providers(notify)` lists the providers' models (`report.list_providers` with its other arguments bound).
-    `root` is the folder the agent works in; the session resumes its last conversation from `checkpointer`. Everything
-    goes to `output`.
+    `build(models, notify=..., checkpointer=..., refused=..., answered=..., can_change=..., model_call_limit=...)`
+    builds the agent (`agent.build_agent` with its other arguments bound). `statuses(models)` returns the models'
+    cooldowns and usage now; `providers(notify)` lists the providers' models (`report.list_providers` with its other
+    arguments bound). `root` is the folder the agent works in; the session resumes its last conversation from
+    `checkpointer`. Everything goes to `output`.
     """
 
     def __init__(
@@ -353,6 +353,7 @@ class Session:
                 refused=self._refused,
                 answered=self._answered,
                 can_change=True,
+                model_call_limit=SESSION_MODEL_CALL_LIMIT,
             )
         self._known = None  # an answer that ended with a line break leaves the last lookup cached
         self._checkpointer.look_up_keys()

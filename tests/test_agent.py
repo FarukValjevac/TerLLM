@@ -16,7 +16,7 @@ from terllm import agent
 from terllm.catalog import Catalog
 from terllm.config import ModelId
 from terllm.keys import KeysError
-from terllm.middleware import AnswerStopped, NoModelAvailable
+from terllm.middleware import LAST_CALL_PROMPT, AnswerStopped, NoModelAvailable
 from terllm.models import chat_model
 from terllm.state import State
 
@@ -146,7 +146,30 @@ def looping(calls_per_turn: int) -> FakeChatModel:
     return FakeChatModel(messages=turns)
 
 
-def test_an_agent_that_keeps_calling_a_tool_stops_at_the_model_call_limit(tmp_path):
+class ToolsSeen(FakeChatModel):
+    """A `FakeChatModel` that keeps the number of the call each time tools are bound for one."""
+
+    bound: list[int] = Field(default_factory=list)
+
+    def bind_tools(self, tools, **kwargs):
+        self.bound.append(len(self.calls))
+        return self
+
+
+def test_the_last_allowed_model_call_answers_without_tools(tmp_path):
+    loops = (calling(tool_call("glob_search", turn, pattern="*")) for turn in range(agent.MODEL_CALL_LIMIT - 1))
+    model = ToolsSeen(messages=iter([*loops, "From what I read, nothing."]))
+
+    answer, _ = ask(tmp_path, lambda model_id: model)
+
+    assert answer == "From what I read, nothing."
+    assert len(model.calls) == agent.MODEL_CALL_LIMIT
+    assert model.bound == list(range(agent.MODEL_CALL_LIMIT - 1))
+    assert model.calls[-1][0].content == f"{agent.SYSTEM_PROMPT}\n\n{LAST_CALL_PROMPT}"
+    assert model.calls[-2][0].content == agent.SYSTEM_PROMPT
+
+
+def test_an_agent_that_calls_a_tool_on_its_last_call_still_stops_at_the_model_call_limit(tmp_path):
     model = looping(1)
 
     with pytest.raises(agent.CallLimitReached) as stopped:
