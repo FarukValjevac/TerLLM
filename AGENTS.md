@@ -34,8 +34,9 @@ uv run terllm --version
   `main`; `dependency-review.yml` fails a pull request that adds a vulnerable dependency (not required, because
   release pull requests do not run it; never merge while it is red).
 - `release-please-config.json`, `.release-please-manifest.json`, `release-please.yml`: the release pull request.
-  `release.yml` publishes a published release to PyPI with trusted publishing (no token). Never edit the version or
-  `CHANGELOG.md` by hand, and never push a tag. Who may release, and when: "Releases" in CONTRIBUTING.md.
+  Merging it starts `release.yml`, which publishes to PyPI with trusted publishing (no token) and to Homebrew. Never
+  edit the version or `CHANGELOG.md` by hand, and never push a tag. Who releases, and when: "Releases" in
+  CONTRIBUTING.md.
 - `.github/dependabot.yml`: one grouped pull request a month for Python packages and one for GitHub Actions. Add
   dependencies with `uv add`.
 - `remove-claude-traces.yml` strips attribution lines from new and edited issue, pull request, comment and review texts;
@@ -80,7 +81,8 @@ uv run terllm --version
 - Green checks are not a review. Before opening a pull request, read the diff against these standards.
 - Never `git commit --no-verify`.
 - Keep Markdown short. Code over documents.
-- Only the maintainer, or an agent working for them, releases, and only once the review and every check have passed.
+- The release pull request is merged only after the maintainer approved it. The maintainer's agents merge their own
+  other pull requests once reviewed and green; a contributor's needs the maintainer's approval.
 
 ## Traps
 
