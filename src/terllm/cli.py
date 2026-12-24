@@ -218,7 +218,8 @@ def serve_command(
     Exit codes: 0 stopped, 1 an invalid config or the port is taken.
     """
     try:
-        models = load_config().models()
+        config = load_config()
+        models = config.models()
     except ConfigError as error:
         _error(error)
         raise typer.Exit(1) from None
@@ -226,7 +227,7 @@ def serve_command(
         catalog = load_catalog(client, _clock())
         try:
             server = serve.make_server(
-                port, models, lambda model: chat_model(model, client), State(), catalog, _clock, _notify
+                port, models, lambda model: chat_model(model, client), State(), catalog, _clock, _notify, config.paid
             )
         except OSError as error:
             _error(error)

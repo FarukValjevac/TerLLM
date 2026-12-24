@@ -5,7 +5,7 @@ message as one string.
 They send notices to `notify`, one line each, as they are: the `notify` that shows them redacts them and escapes
 their control characters with `keys.shown`.
 
-`FreeTierFailover` picks a free model for every model call and moves on when one fails.
+`FreeTierFailover` picks a model for every model call, the free ones before any paid one, and moves on when one fails.
 
 The agent is built with any chat model; this middleware replaces it on every call with the first model in priority
 order that can take the request:
