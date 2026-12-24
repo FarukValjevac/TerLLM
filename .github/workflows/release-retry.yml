@@ -1,0 +1,46 @@
+name: Retry a release
+# GitHub cancels a job that got no runner for 15 minutes, which happens on macOS. This runs the failed jobs of that
+# release again, up to 5 times. release.yml starts it as its last job, because a run cannot restart itself and the end
+# of a run that GITHUB_TOKEN started starts no workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The run of release.yml
+        required: true
+permissions: {}
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write # the retry
+      checks: read # why a job failed
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - run: |
+          run="repos/$GH_REPO/actions/runs/$RUN_ID"
+          until [ "$(gh api "$run" --jq .status)" = completed ]; do sleep 10; done
+          jobs=$(gh api "$run/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')
+          if [ -z "$jobs" ]; then
+            echo "No job failed."
+            exit 0
+          fi
+          for job in $jobs; do
+            reason=$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')
+            if ! grep -qF "was not acquired by Runner" <<<"$reason"; then
+              echo "Job $job did not fail for want of a runner, so nothing is run again: $reason"
+              exit 0
+            fi
+          done
+          attempt=$(gh api "$run" --jq .run_attempt)
+          if [ "$attempt" -gt 5 ]; then
+            echo "::error title=Release::Still no runner after 5 retries. Re-run the failed jobs by hand later."
+            exit 1
+          fi
+          gh api --silent -X POST "$run/rerun-failed-jobs"
+          echo "Retry $attempt of 5 started."
