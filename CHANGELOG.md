@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.3](https://github.com/FarukValjevac/TerLLM/compare/v0.8.2...v0.8.3) (2026-12-26)
+
+
+### Documentation
+
+* post reviews as pull request reviews ([#184](https://github.com/FarukValjevac/TerLLM/issues/184)) ([4dcad0a](https://github.com/FarukValjevac/TerLLM/commit/4dcad0ac0e085cceb56724d4c7f86157595ef479)), closes [#183](https://github.com/FarukValjevac/TerLLM/issues/183)
+
 ## [0.8.2](https://github.com/FarukValjevac/TerLLM/compare/v0.8.1...v0.8.2) (2026-12-24)
 
 

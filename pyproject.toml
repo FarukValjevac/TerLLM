@@ -1,6 +1,6 @@
 [project]
 name = "terllm"
-version = "0.8.2"
+version = "0.8.3"
 description = "A coding agent in your terminal that runs on free LLM tiers, and switches models when one runs out."
 readme = "README.md"
 license = "MIT"
