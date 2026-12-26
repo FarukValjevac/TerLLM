@@ -22,9 +22,8 @@ The order matters here, so follow it:
 5. **Pull request.** Push and open it against `FarukValjevac/TerLLM` (from a fork: `--head <you>:<branch>`) with a prefixed title (`feat: ...`) and a short body: `Closes #<number>`, what
    changed, how it was verified, which docs changed.
 6. **Review** with the `reviewer` agent, in a fresh context. Give it the sub-issue's criteria, `gh pr diff <pr>` and
-   the check output. Fix every real problem it finds on the same branch. One review: do not loop.
-   Then post it with `gh pr review <pr> -R FarukValjevac/TerLLM --comment --body-file <file>`, worded as
-   AGENTS.md says.
+   the check output. Post its answer as a pull request comment that starts with "Review (fresh context,
+   read-only)". Fix every real problem it finds on the same branch. One review: do not loop.
 7. **CI.** Wait with `gh pr checks <pr> --watch` and merge only if that command itself exits 0 (never pipe it). If a
    check fails, read the log (`gh run view --log-failed`), fix, push and wait again. Never merge on red:
    GitHub stops a merge only for the required checks, not for the others.
