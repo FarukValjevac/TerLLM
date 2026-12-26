@@ -4,7 +4,7 @@
 
 ## How it was tested
 
-<!-- The commands you ran. The automated review goes in a pull request review, not here. -->
+<!-- The commands you ran. The reviewer agent's findings go in a pull request review, not here. -->
 
 ## Checklist
 

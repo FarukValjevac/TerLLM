@@ -84,9 +84,8 @@ uv run terllm --version
 - Never `git commit --no-verify`.
 - Keep Markdown short. Code over documents.
 - Before an agent merges a pull request or asks for the maintainer's review, it posts the review that was done as a
-  pull request review of type "comment". It starts with "Automated review", then gives the actual findings and what was
-  fixed, or says that nothing was found. Never word it as if a person had reviewed the code, and never post a review
-  that did not happen.
+  pull request review of type "comment". Keep it short and clear: what was found and fixed, or that nothing was found.
+  Never word it as if a person had reviewed the code, and never post a review that did not happen.
 - The maintainer's agents merge their own pull requests and the release pull request once reviewed and green; a
   contributor's needs the maintainer's approval.
 
